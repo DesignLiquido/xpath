@@ -1,4 +1,5 @@
 import { XPathExpression } from './expression';
+import { sortInDocumentOrder } from './document-order';
 
 export class XPathUnionExpression extends XPathExpression {
     left: XPathExpression;
@@ -47,17 +48,6 @@ export class XPathUnionExpression extends XPathExpression {
     }
 
     private sortByDocumentOrder(nodes: any[]): any[] {
-        return nodes.sort((a, b) => {
-            if (a === b) return 0;
-
-            // Use compareDocumentPosition if available (DOM Level 3)
-            if (typeof a.compareDocumentPosition === 'function') {
-                const position = a.compareDocumentPosition(b);
-                if (position & 4) return -1; // b follows a
-                if (position & 2) return 1; // a follows b
-            }
-
-            return 0;
-        });
+        return sortInDocumentOrder(nodes);
     }
 }

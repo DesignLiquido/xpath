@@ -255,4 +255,42 @@ describe('Union Expression Evaluation', () => {
             expect(resultArray.length).toBeGreaterThanOrEqual(0);
         });
     });
+
+    describe('Union Expression - Document Order', () => {
+        // Node model without compareDocumentPosition that keeps attributes in
+        // childNodes, as xslt-processor's XNode does.
+        function buildTree() {
+            const root = createNode('r');
+            const attr: any = { nodeType: 2, nodeName: 'k', localName: 'k', nodeValue: 'x', parentNode: root };
+            const items = ['a', 'b', 'c'].map((name) => {
+                const item = createNode(name);
+                item.parentNode = root;
+                return item;
+            });
+            root.childNodes = [attr, ...items];
+            root.attributes = undefined;
+            return { root, attr, items };
+        }
+
+        it('returns operands in document order, not operand order', () => {
+            const { root, items } = buildTree();
+            const result = parse('c | a').evaluate({ node: root, position: 1, size: 1 }) as any[];
+            expect(result).toEqual([items[0], items[2]]);
+        });
+
+        it('puts an attribute before the element children', () => {
+            const { root, attr, items } = buildTree();
+            const result = parse('b | @k').evaluate({ node: root, position: 1, size: 1 }) as any[];
+            expect(result).toEqual([attr, items[1]]);
+        });
+
+        it('puts an ancestor before its descendants', () => {
+            const { root, items } = buildTree();
+            const inner = createNode('inner');
+            inner.parentNode = items[2];
+            items[2].childNodes = [inner];
+            const result = parse('c/inner | a | c').evaluate({ node: root, position: 1, size: 1 }) as any[];
+            expect(result).toEqual([items[0], items[2], inner]);
+        });
+    });
 });

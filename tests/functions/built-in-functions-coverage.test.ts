@@ -757,4 +757,80 @@ describe('Built-in Functions - Comprehensive Coverage', () => {
             }
         });
     });
+
+    describe('XPath 1.0 string and number rules', () => {
+        const element = (name: string, text: string): any => ({
+            nodeType: 1,
+            nodeName: name,
+            localName: name,
+            textContent: text,
+            childNodes: [],
+        });
+
+        test.each([
+            ["substring('abc', 2, -1)", ''],
+            ["substring('abc', 2, 0)", ''],
+            ["substring('12345', 1.5, 2.6)", '234'],
+            ["substring('12345', 0, 3)", '12'],
+            ["substring('12345', 0 div 0, 3)", ''],
+            ["substring('12345', 1, 0 div 0)", ''],
+            ["substring('12345', -42, 1 div 0)", '12345'],
+            ["substring('12345', -1 div 0, 1 div 0)", ''],
+            ["substring('a\u{1D4B3}b', 2, 1)", '\u{1D4B3}'],
+        ])('%s', (expression, expected) => {
+            expect(parser.parse(expression).evaluate(context)).toBe(expected);
+        });
+
+        test('string-length() counts characters, not UTF-16 code units', () => {
+            expect(parser.parse("string-length('\u{1D4B3}')").evaluate(context)).toBe(1);
+        });
+
+        test.each([
+            ["number('0x10')"],
+            ["number('Infinity')"],
+            ["number('1e3')"],
+            ["number('+1')"],
+            ["number('\u00A01')"],
+        ])('%s is NaN in XPath 1.0', (expression) => {
+            expect(parser.parse(expression).evaluate(context)).toBeNaN();
+        });
+
+        test.each([
+            ["number(' -1.5 ')", -1.5],
+            ["number('.5')", 0.5],
+            ["number('7.')", 7],
+        ])('%s', (expression, expected) => {
+            expect(parser.parse(expression).evaluate(context)).toBe(expected);
+        });
+
+        test('number() accepts the xs:double lexical form in XPath 2.0', () => {
+            const context2 = { ...context, xpathVersion: '2.0' };
+            expect(parser.parse("number('1e3')").evaluate(context2)).toBe(1000);
+            expect(parser.parse("number('-INF')").evaluate(context2)).toBe(-Infinity);
+            expect(parser.parse("number('0x10')").evaluate(context2)).toBeNaN();
+        });
+
+        test('sum() is NaN when a node is not a number', () => {
+            const root: any = element('r', '');
+            root.childNodes = [element('j', '1'), element('j', 'n/a')];
+            expect(parser.parse('sum(j)').evaluate({ ...context, node: root })).toBeNaN();
+        });
+
+        test('sum() adds numeric nodes', () => {
+            const root: any = element('r', '');
+            root.childNodes = [element('j', '1'), element('j', ' 2.5 ')];
+            expect(parser.parse('sum(j)').evaluate({ ...context, node: root })).toBe(3.5);
+        });
+
+        test('lang() reads xml:lang inherited from an ancestor', () => {
+            // xml:lang stored in childNodes and no getAttribute(), as in xslt-processor's XNode.
+            const root: any = element('r', '');
+            const child: any = element('i', '');
+            child.parentNode = root;
+            root.childNodes = [{ nodeType: 2, nodeName: 'xml:lang', nodeValue: 'en-US', parentNode: root }, child];
+            expect(parser.parse("lang('en')").evaluate({ ...context, node: child })).toBe(true);
+            expect(parser.parse("lang('en-us')").evaluate({ ...context, node: child })).toBe(true);
+            expect(parser.parse("lang('fr')").evaluate({ ...context, node: child })).toBe(false);
+        });
+    });
 });

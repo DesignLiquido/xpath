@@ -674,4 +674,47 @@ describe('Location Path and Step Expression Evaluation', () => {
             expect((result as any[]).length).toBe(0);
         });
     });
+
+    describe('Attributes stored in childNodes', () => {
+        // xslt-processor's XNode keeps attributes in childNodes, which makes them
+        // siblings of the element's children. No sibling-based axis includes them.
+        // <r k="x"><a/><b/></r>
+        function buildTree() {
+            const r = createNode('r');
+            const attr: any = { nodeType: 2, nodeName: 'k', localName: 'k', nodeValue: 'x', parentNode: r };
+            const a = createNode('a', 1, r);
+            const b = createNode('b', 1, r);
+            r.childNodes = [attr, a, b];
+            r.attributes = undefined;
+            attr.nextSibling = a;
+            a.previousSibling = attr;
+            a.nextSibling = b;
+            b.previousSibling = a;
+            return { r, attr, a, b };
+        }
+
+        const evaluate = (expression: string, node: any) =>
+            parse(expression).evaluate({ node, position: 1, size: 1 }) as any[];
+
+        it('preceding:: excludes attributes', () => {
+            const { a, b } = buildTree();
+            expect(evaluate('preceding::node()', b)).toEqual([a]);
+        });
+
+        it('preceding-sibling:: excludes attributes', () => {
+            const { a } = buildTree();
+            expect(evaluate('preceding-sibling::node()', a)).toEqual([]);
+        });
+
+        it('an attribute has no siblings', () => {
+            const { attr } = buildTree();
+            expect(evaluate('following-sibling::node()', attr)).toEqual([]);
+            expect(evaluate('preceding-sibling::node()', attr)).toEqual([]);
+        });
+
+        it("following:: of an attribute includes its element's children", () => {
+            const { attr, a, b } = buildTree();
+            expect(evaluate('following::node()', attr)).toEqual([a, b]);
+        });
+    });
 });

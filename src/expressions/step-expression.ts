@@ -191,21 +191,32 @@ export class XPathStep extends XPathExpression {
         return result;
     }
 
+    /**
+     * Some node models (XNode) keep attributes in `childNodes`, which makes them
+     * siblings of the element's children. No sibling-based axis includes them.
+     */
+    private isAttribute(node: any): boolean {
+        return node?.nodeType === 2;
+    }
+
     private getFollowingSiblings(node: any): any[] {
+        // Attributes have no siblings (XPath 1.0 §2.2).
+        if (this.isAttribute(node)) return [];
         const result: any[] = [];
         let sibling = node.nextSibling;
         while (sibling) {
-            result.push(sibling);
+            if (!this.isAttribute(sibling)) result.push(sibling);
             sibling = sibling.nextSibling;
         }
         return result;
     }
 
     private getPrecedingSiblings(node: any): any[] {
+        if (this.isAttribute(node)) return [];
         const result: any[] = [];
         let sibling = node.previousSibling;
         while (sibling) {
-            result.unshift(sibling);
+            if (!this.isAttribute(sibling)) result.unshift(sibling);
             sibling = sibling.previousSibling;
         }
         return result;
@@ -214,11 +225,18 @@ export class XPathStep extends XPathExpression {
     private getFollowing(node: any): any[] {
         const result: any[] = [];
 
+        // An attribute precedes its element's children, so those all follow it.
+        if (this.isAttribute(node) && node.parentNode) {
+            result.push(...this.getDescendants(node.parentNode, false));
+        }
+
         // First, following siblings and their descendants
-        let sibling = node.nextSibling;
+        let sibling = this.isAttribute(node) ? null : node.nextSibling;
         while (sibling) {
-            result.push(sibling);
-            result.push(...this.getDescendants(sibling, false));
+            if (!this.isAttribute(sibling)) {
+                result.push(sibling);
+                result.push(...this.getDescendants(sibling, false));
+            }
             sibling = sibling.nextSibling;
         }
 
@@ -227,8 +245,10 @@ export class XPathStep extends XPathExpression {
         while (ancestor) {
             sibling = ancestor.nextSibling;
             while (sibling) {
-                result.push(sibling);
-                result.push(...this.getDescendants(sibling, false));
+                if (!this.isAttribute(sibling)) {
+                    result.push(sibling);
+                    result.push(...this.getDescendants(sibling, false));
+                }
                 sibling = sibling.nextSibling;
             }
             ancestor = ancestor.parentNode;
@@ -249,9 +269,9 @@ export class XPathStep extends XPathExpression {
         };
 
         // Preceding siblings and their descendants
-        let sibling = node.previousSibling;
+        let sibling = this.isAttribute(node) ? null : node.previousSibling;
         while (sibling) {
-            unshiftSubtree(sibling);
+            if (!this.isAttribute(sibling)) unshiftSubtree(sibling);
             sibling = sibling.previousSibling;
         }
 
@@ -260,7 +280,7 @@ export class XPathStep extends XPathExpression {
         while (ancestor) {
             sibling = ancestor.previousSibling;
             while (sibling) {
-                unshiftSubtree(sibling);
+                if (!this.isAttribute(sibling)) unshiftSubtree(sibling);
                 sibling = sibling.previousSibling;
             }
             ancestor = ancestor.parentNode;

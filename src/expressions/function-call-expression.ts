@@ -58,17 +58,15 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         }
         return String(seq);
     },
+    // Same rules as the unprefixed XPath 1.0 versions in XPathFunctionCall.
     substring: (_ctx, str, start, len?) => {
-        const s = String(str);
-        const startIdx = Math.round(Number(start)) - 1;
-        if (len === undefined) {
-            return s.substring(Math.max(0, startIdx));
-        }
-        const length = Math.round(Number(len));
-        const adjustedStart = Math.max(0, startIdx);
-        return s.substring(adjustedStart, adjustedStart + length);
+        const begin = Math.round(Number(start));
+        const end = len === undefined ? Infinity : begin + Math.round(Number(len));
+        return Array.from(toStringValue(str))
+            .filter((_ch, i) => i + 1 >= begin && i + 1 < end)
+            .join('');
     },
-    'string-length': (_ctx, arg) => String(arg).length,
+    'string-length': (_ctx, arg) => Array.from(toStringValue(arg)).length,
     'normalize-space': (_ctx, arg) =>
         String(arg)
             .replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')
@@ -639,7 +637,7 @@ export class XPathFunctionCall extends XPathExpression {
             case 'substring-after':
                 return this.substringAfter(evaluatedArgs);
             case 'substring':
-                return this.substring(evaluatedArgs);
+                return this.substring(evaluatedArgs, context);
             case 'string-length':
                 return this.stringLength(evaluatedArgs, context);
             case 'normalize-space':
@@ -663,7 +661,7 @@ export class XPathFunctionCall extends XPathExpression {
             case 'number':
                 return this.toNumber(evaluatedArgs, context);
             case 'sum':
-                return this.sum(evaluatedArgs);
+                return this.sum(evaluatedArgs, context);
             case 'floor':
                 return Math.floor(Number(evaluatedArgs[0]));
             case 'ceiling':
@@ -800,14 +798,30 @@ export class XPathFunctionCall extends XPathExpression {
         return !!value;
     }
 
+    /**
+     * Converts a string to a number by XPath rules, not JavaScript's `Number()`,
+     * which also accepts hex/octal/binary literals and "Infinity".
+     * - XPath 1.0 §4.4: optional "-", digits with an optional fraction, nothing else.
+     * - XPath 2.0+: the xs:double lexical form (exponents, INF, NaN).
+     * Only XML whitespace (#x20, #x9, #xD, #xA) is trimmed.
+     */
+    private parseXPathNumber(text: string, context: XPathContext): number {
+        const trimmed = text.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+        const isXPath2 =
+            (context.xpathVersion !== undefined && context.xpathVersion !== '1.0') ||
+            (context.xsltVersion !== undefined && context.xsltVersion !== '1.0');
+
+        if (isXPath2) {
+            if (trimmed === 'INF' || trimmed === '+INF') return Infinity;
+            if (trimmed === '-INF') return -Infinity;
+            return /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(trimmed) ? Number(trimmed) : NaN;
+        }
+
+        return /^-?(\d+(\.\d*)?|\.\d+)$/.test(trimmed) ? Number(trimmed) : NaN;
+    }
+
     private toNumber(args: XPathResult[], context: XPathContext): number {
-        const toNumberFromString = (text: string): number => {
-            const trimmed = text.trim();
-            if (trimmed.length === 0) {
-                return NaN;
-            }
-            return Number(trimmed);
-        };
+        const toNumberFromString = (text: string): number => this.parseXPathNumber(text, context);
 
         if (args.length === 0) {
             return toNumberFromString(this.stringValue([], context));
@@ -930,10 +944,9 @@ export class XPathFunctionCall extends XPathExpression {
     }
 
     private stringLength(args: XPathResult[], context: XPathContext): number {
-        if (args.length === 0) {
-            return this.stringValue([], context).length;
-        }
-        return this.convertToString(args[0]).length;
+        // Count Unicode characters, not UTF-16 code units (a surrogate pair is one character).
+        const str = args.length === 0 ? this.stringValue([], context) : this.convertToString(args[0]);
+        return Array.from(str).length;
     }
 
     private normalizeSpace(args: XPathResult[], context: XPathContext): string {
@@ -959,20 +972,15 @@ export class XPathFunctionCall extends XPathExpression {
         return index === -1 ? '' : str.substring(index + search.length);
     }
 
-    private substring(args: XPathResult[]): string {
-        const str = this.convertToString(args[0]);
-        // XPath uses 1-based indexing and rounds
-        const start = Math.round(Number(args[1])) - 1;
-        if (args.length === 2) {
-            return str.substring(Math.max(0, start));
-        }
-        const length = Math.round(Number(args[2]));
-        const adjustedStart = Math.max(0, start);
-        const adjustedLength = Math.min(
-            length - (adjustedStart - start),
-            str.length - adjustedStart
-        );
-        return str.substring(adjustedStart, adjustedStart + adjustedLength);
+    private substring(args: XPathResult[], context: XPathContext): string {
+        // XPath 1.0 §4.2: the result holds each character whose 1-based position p
+        // satisfies p >= round(start) and p < round(start) + round(length).
+        // NaN and infinite arguments fall out of these comparisons naturally.
+        // Positions count Unicode characters, not UTF-16 code units.
+        const chars = Array.from(this.convertToString(args[0]));
+        const start = Math.round(this.toNumber([args[1]], context));
+        const end = args.length > 2 ? start + Math.round(this.toNumber([args[2]], context)) : Infinity;
+        return chars.filter((_ch, i) => i + 1 >= start && i + 1 < end).join('');
     }
 
     private translate(args: XPathResult[]): string {
@@ -1014,27 +1022,48 @@ export class XPathFunctionCall extends XPathExpression {
         return context.node;
     }
 
-    private sum(args: XPathResult[]): number {
+    private sum(args: XPathResult[], context: XPathContext): number {
+        // XPath 1.0 §4.4: the sum of number(string-value) over the nodes. A node
+        // whose value is not a number makes the whole sum NaN, as in IEEE 754.
         const nodeSet = args[0];
         if (!Array.isArray(nodeSet)) return 0;
-        return (nodeSet as any[]).reduce((acc: number, node: XPathNode) => {
-            const value = Number(node?.textContent ?? this.getNodeStringValue(node));
-            return acc + (isNaN(value) ? 0 : value);
-        }, 0);
+        return (nodeSet as any[]).reduce(
+            (acc: number, node: XPathNode) =>
+                acc + this.parseXPathNumber(this.getNodeStringValue(node), context),
+            0
+        );
     }
 
     private lang(args: XPathResult[], context: XPathContext): boolean {
-        const targetLang = String(args[0]).toLowerCase();
-        let node = context.node;
+        // XPath 1.0 §4.3: the language is the xml:lang of the context node or of
+        // its nearest ancestor that has one. Subcodes match ("en" matches "en-US").
+        const targetLang = this.convertToString(args[0]).toLowerCase();
+        const nodeArg = args[1];
+        let node: any = Array.isArray(nodeArg) ? nodeArg[0] : nodeArg ?? context.node;
         while (node) {
-            const lang = node.getAttribute?.('xml:lang') || node.getAttribute?.('lang');
-            if (lang) {
+            const lang = this.getXmlLang(node);
+            if (lang !== null) {
                 const nodeLang = lang.toLowerCase();
                 return nodeLang === targetLang || nodeLang.startsWith(targetLang + '-');
             }
-            node = node.parentNode as XPathNode | undefined;
+            node = node.parentNode ?? node.ownerElement;
         }
         return false;
+    }
+
+    /** Reads `xml:lang` from an element, whether or not its node model has getAttribute(). */
+    private getXmlLang(node: any): string | null {
+        if (node.nodeType !== 1) return null;
+        if (typeof node.getAttribute === 'function') {
+            const value = node.getAttribute('xml:lang');
+            if (value !== null && value !== undefined) return value;
+        }
+        const attributes: any[] = [
+            ...Array.from(node.attributes || []),
+            ...Array.from(node.childNodes || []).filter((n: any) => n.nodeType === 2),
+        ];
+        const attribute = attributes.find((a: any) => (a.nodeName ?? a.name) === 'xml:lang');
+        return attribute ? attribute.nodeValue ?? attribute.value ?? '' : null;
     }
 
     private jsonToXml(args: XPathResult[], context: XPathContext): XPathResult {
