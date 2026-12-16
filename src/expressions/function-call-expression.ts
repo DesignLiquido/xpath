@@ -22,42 +22,61 @@ import * as JSONF from '../functions/json-functions';
 import * as QNAME from '../functions/qname-functions';
 import * as URI from '../functions/uri-functions';
 import * as NODE from '../functions/node-functions';
+import { getStringValueFromNode } from './node-utils';
 
 /**
- * Built-in function registry for XPath 3.0 function references.
- * Maps function names to their implementations.
+ * Atomizes one item: a node gives its string value, any other item is
+ * returned as it is.
  */
-const toStringValue = (arg: any): string => {
-    if (arg && typeof arg === 'object') {
-        if (typeof (arg as any).stringValue === 'function') {
-            return (arg as any).stringValue();
-        }
-        if (Array.isArray(arg)) {
-            if (arg.length === 0) return '';
-            const firstNode = arg[0];
-            return firstNode?.textContent ?? String(firstNode);
-        }
-        if (typeof (arg as any).textContent === 'string') {
-            return (arg as any).textContent;
-        }
-        if ((arg as any).nodeValue !== undefined && (arg as any).nodeValue !== null) {
-            return String((arg as any).nodeValue);
-        }
+const atomizeItem = (item: any): any => {
+    if (item === null || typeof item !== 'object') {
+        return item;
     }
-    return String(arg ?? '');
+    if (typeof item.stringValue === 'function') {
+        return item.stringValue();
+    }
+    if (typeof item.nodeType === 'number') {
+        const value = getStringValueFromNode(item);
+        if (value !== null) return value;
+        if (typeof item.textContent === 'string') return item.textContent;
+        return item.nodeValue === undefined || item.nodeValue === null ? '' : String(item.nodeValue);
+    }
+    return item;
 };
 
+/** Atomizes every item of a sequence (or a single item). */
+const atomizeSequence = (arg: any): any[] => {
+    if (arg === null || arg === undefined) return [];
+    return (Array.isArray(arg) ? arg : [arg]).map(atomizeItem);
+};
+
+/**
+ * The string value of an argument: the first item, atomized, or the empty
+ * string for the empty sequence.
+ */
+const toStringValue = (arg: any): string => {
+    const items = atomizeSequence(arg);
+    return items.length === 0 ? '' : String(items[0] ?? '');
+};
+
+/** The numeric value of an argument, as `toStringValue` but for numbers. */
+const toNumberValue = (arg: any): number => {
+    const items = atomizeSequence(arg);
+    return items.length === 0 ? NaN : Number(items[0]);
+};
+
+/**
+ * Built-in function registry for XPath 2.0+ functions and for XPath 3.0
+ * function references. Arguments arrive unatomized, so nodes must go
+ * through atomizeItem, toStringValue or toNumberValue before use.
+ */
 const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[]) => any> = {
     // String functions
     'upper-case': (_ctx, arg) => toStringValue(arg).toUpperCase(),
     'lower-case': (_ctx, arg) => toStringValue(arg).toLowerCase(),
-    concat: (_ctx, ...args) => args.map((a) => String(a)).join(''),
-    'string-join': (_ctx, seq, sep = '') => {
-        if (Array.isArray(seq)) {
-            return seq.map((s) => String(s)).join(String(sep));
-        }
-        return String(seq);
-    },
+    concat: (_ctx, ...args) => args.map((a) => toStringValue(a)).join(''),
+    'string-join': (_ctx, seq, sep = '') =>
+        atomizeSequence(seq).map((s) => String(s)).join(toStringValue(sep)),
     // Same rules as the unprefixed XPath 1.0 versions in XPathFunctionCall.
     substring: (_ctx, str, start, len?) => {
         const begin = Math.round(Number(start));
@@ -68,16 +87,16 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     },
     'string-length': (_ctx, arg) => Array.from(toStringValue(arg)).length,
     'normalize-space': (_ctx, arg) =>
-        String(arg)
+        toStringValue(arg)
             .replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '')
             .replace(/[\t\n\r ]+/g, ' '),
-    contains: (_ctx, str, sub) => String(str).includes(String(sub)),
-    'starts-with': (_ctx, str, sub) => String(str).startsWith(String(sub)),
-    'ends-with': (_ctx, str, sub) => String(str).endsWith(String(sub)),
+    contains: (_ctx, str, sub) => toStringValue(str).includes(toStringValue(sub)),
+    'starts-with': (_ctx, str, sub) => toStringValue(str).startsWith(toStringValue(sub)),
+    'ends-with': (_ctx, str, sub) => toStringValue(str).endsWith(toStringValue(sub)),
     translate: (_ctx, str, from, to) => {
-        const s = String(str);
-        const f = String(from);
-        const t = String(to);
+        const s = toStringValue(str);
+        const f = toStringValue(from);
+        const t = toStringValue(to);
         let result = '';
         for (const char of s) {
             const idx = f.indexOf(char);
@@ -87,28 +106,28 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         return result;
     },
     replace: (_ctx, input, pattern, replacement) => {
-        const regex = new RegExp(String(pattern), 'g');
-        return String(input).replace(regex, String(replacement));
+        const regex = new RegExp(toStringValue(pattern), 'g');
+        return toStringValue(input).replace(regex, toStringValue(replacement));
     },
     matches: (_ctx, input, pattern) => {
-        const regex = new RegExp(String(pattern));
-        return regex.test(String(input));
+        const regex = new RegExp(toStringValue(pattern));
+        return regex.test(toStringValue(input));
     },
     tokenize: (_ctx, input, pattern = '\\s+') => {
-        const regex = new RegExp(String(pattern));
-        return String(input)
+        const regex = new RegExp(toStringValue(pattern));
+        return toStringValue(input)
             .split(regex)
             .filter((s) => s.length > 0);
     },
 
     // Numeric functions
-    abs: (_ctx, arg) => Math.abs(Number(arg)),
-    ceiling: (_ctx, arg) => Math.ceil(Number(arg)),
-    floor: (_ctx, arg) => Math.floor(Number(arg)),
-    round: (_ctx, arg) => Math.round(Number(arg)),
+    abs: (_ctx, arg) => Math.abs(toNumberValue(arg)),
+    ceiling: (_ctx, arg) => Math.ceil(toNumberValue(arg)),
+    floor: (_ctx, arg) => Math.floor(toNumberValue(arg)),
+    round: (_ctx, arg) => Math.round(toNumberValue(arg)),
     'round-half-to-even': (_ctx, arg, precision = 0) => {
         const p = Math.pow(10, Number(precision));
-        const n = Number(arg) * p;
+        const n = toNumberValue(arg) * p;
         const floor = Math.floor(n);
         const decimal = n - floor;
         if (decimal === 0.5) {
@@ -116,7 +135,7 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         }
         return Math.round(n) / p;
     },
-    number: (_ctx, arg) => Number(arg),
+    number: (_ctx, arg) => toNumberValue(arg),
 
     // Boolean functions
     true: () => true,
@@ -133,25 +152,22 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     // Sequence functions
     count: (_ctx, seq) =>
         Array.isArray(seq) ? seq.length : seq === null || seq === undefined ? 0 : 1,
-    sum: (_ctx, seq) => {
-        if (!Array.isArray(seq)) return Number(seq) || 0;
-        return seq.reduce((acc, val) => acc + (Number(val) || 0), 0);
-    },
+    sum: (_ctx, seq) => atomizeSequence(seq).reduce((acc, val) => acc + (Number(val) || 0), 0),
     avg: (_ctx, seq) => {
-        if (!Array.isArray(seq)) return Number(seq);
-        if (seq.length === 0) return null;
-        const sum = seq.reduce((acc, val) => acc + (Number(val) || 0), 0);
-        return sum / seq.length;
+        const items = atomizeSequence(seq);
+        if (items.length === 0) return null;
+        const sum = items.reduce((acc, val) => acc + (Number(val) || 0), 0);
+        return sum / items.length;
     },
     min: (_ctx, seq) => {
-        if (!Array.isArray(seq)) return Number(seq);
-        if (seq.length === 0) return null;
-        return Math.min(...seq.map((v) => Number(v)));
+        const items = atomizeSequence(seq);
+        if (items.length === 0) return null;
+        return Math.min(...items.map((v) => Number(v)));
     },
     max: (_ctx, seq) => {
-        if (!Array.isArray(seq)) return Number(seq);
-        if (seq.length === 0) return null;
-        return Math.max(...seq.map((v) => Number(v)));
+        const items = atomizeSequence(seq);
+        if (items.length === 0) return null;
+        return Math.max(...items.map((v) => Number(v)));
     },
     empty: (_ctx, seq) => {
         if (seq === null || seq === undefined) return true;
@@ -167,10 +183,7 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         if (!Array.isArray(seq)) return [seq];
         return [...seq].reverse();
     },
-    'distinct-values': (_ctx, seq) => {
-        if (!Array.isArray(seq)) return [seq];
-        return Array.from(new Set(seq));
-    },
+    'distinct-values': (_ctx, seq) => Array.from(new Set(atomizeSequence(seq))),
     subsequence: (_ctx, seq, start, length?) => {
         if (!Array.isArray(seq)) seq = [seq];
         const startIdx = Math.round(Number(start)) - 1;

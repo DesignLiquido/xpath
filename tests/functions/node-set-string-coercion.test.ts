@@ -10,7 +10,7 @@
  */
 
 import { XPathLexer } from '../../src/lexer';
-import { XPath10Parser } from '../../src/parser';
+import { XPath10Parser, XPath20Parser } from '../../src/parser';
 import { XPathContext } from '../../src/context';
 
 const lexer = new XPathLexer();
@@ -226,5 +226,48 @@ describe('Issue #182 — string functions with node-set arguments (no textConten
             const result = ast.evaluate(context);
             expect(result).toBe('45689');
         });
+    });
+});
+
+describe('XPath 2.0 functions with node arguments (no textContent)', () => {
+    const lexer20 = new XPathLexer('2.0');
+    const parser20 = new XPath20Parser();
+    const root = buildProductDoc();
+    const context: XPathContext = { node: root, position: 1, size: 1 };
+
+    const evaluate20 = (expression: string): any => parser20.parse(lexer20.scan(expression)).evaluate(context);
+
+    it('upper-case() and lower-case() use the string value of an element', () => {
+        expect(evaluate20('upper-case(product/name)')).toBe('WIDGET');
+        expect(evaluate20('lower-case(product/name)')).toBe('widget');
+    });
+
+    it('upper-case() uses the value of an attribute', () => {
+        expect(evaluate20('upper-case(product/@url)')).toBe('HTTP://EXAMPLE.COM');
+    });
+
+    it('ends-with() uses the string value of a node', () => {
+        expect(evaluate20("ends-with(product/name, 'get')")).toBe(true);
+    });
+
+    it('string-join() joins the string values of the nodes', () => {
+        expect(evaluate20("string-join(product/*, '-')")).toBe('45689-Widget');
+    });
+
+    it('replace(), matches() and tokenize() use the string value of a node', () => {
+        expect(evaluate20("replace(product/name, 'W', 'G')")).toBe('Gidget');
+        expect(evaluate20("matches(product/name, '^Wid')")).toBe(true);
+        expect(evaluate20("tokenize(product/@url, '//')")).toEqual(['http:', 'example.com']);
+    });
+
+    it('abs(), max(), min() and avg() use the numeric value of nodes', () => {
+        expect(evaluate20('abs(product/id)')).toBe(45689);
+        expect(evaluate20('max(product/id)')).toBe(45689);
+        expect(evaluate20('min(product/id)')).toBe(45689);
+        expect(evaluate20('avg(product/id)')).toBe(45689);
+    });
+
+    it('distinct-values() compares the string values of nodes', () => {
+        expect(evaluate20('distinct-values((product/name, product/name))')).toEqual(['Widget']);
     });
 });
