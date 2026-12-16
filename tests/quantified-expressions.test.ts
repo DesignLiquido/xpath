@@ -118,5 +118,10 @@ describe('XPath 2.0 Quantified Expressions (Phase 3.3)', () => {
             const result = parseEval('every $x in a(), $y in b() satisfies $y > $x', context);
             expect(result).toBe(true);
         });
+
+        it('parses multiple bindings over comma sequences', () => {
+            expect(parseEval('some $x in (1, 2), $y in (2, 3) satisfies $x = $y', {})).toBe(true);
+            expect(parseEval('every $x in (1, 2), $y in (2, 3) satisfies $x = $y', {})).toBe(false);
+        });
     });
 });

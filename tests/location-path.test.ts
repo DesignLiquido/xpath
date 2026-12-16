@@ -1,5 +1,5 @@
 import { XPathLexer } from '../src/lexer';
-import { XPath10Parser } from '../src/parser';
+import { XPath10Parser, XPath20Parser } from '../src/parser';
 import { XPathContext } from '../src/context';
 import { XPathNode } from '../src/node';
 import { XPathLocationPath } from '../src/expressions';
@@ -640,6 +640,63 @@ describe('Location Path and Step Expression Evaluation', () => {
 
             expect(Array.isArray(result)).toBe(true);
             expect((result as any[]).length).toBeGreaterThan(0);
+        });
+    });
+
+    describe('Steps that are not axis steps (XPath 2.0)', () => {
+        const lexer20 = new XPathLexer('2.0');
+        const parser20 = new XPath20Parser();
+
+        const evaluate20 = (expression: string, node: any): any =>
+            parser20.parse(lexer20.scan(expression)).evaluate({ node, position: 1, size: 1 });
+
+        function buildTree() {
+            const root = createNode('root');
+            const first = createNode('a', 1, root);
+            const second = createNode('a', 1, root);
+            first.textContent = '1';
+            second.textContent = '2';
+            first.childNodes = [createTextNode('1', first)];
+            second.childNodes = [createTextNode('2', second)];
+            first.attributes = [{ ...createAttributeNode('x', 'p'), parentNode: first }];
+            second.attributes = [{ ...createAttributeNode('x', 'q'), parentNode: second }];
+            root.childNodes = [first, second];
+            return { root, first, second };
+        }
+
+        it('evaluates a function call step for each node', () => {
+            const { root } = buildTree();
+            expect(evaluate20('a/string()', root)).toEqual(['1', '2']);
+            expect(evaluate20('a/name()', root)).toEqual(['a', 'a']);
+        });
+
+        it('continues a path through attributes into a function call', () => {
+            const { root } = buildTree();
+            expect(evaluate20('a/@x/string()', root)).toEqual(['p', 'q']);
+        });
+
+        it('removes duplicate nodes from a parenthesized step', () => {
+            const { root } = buildTree();
+            expect(evaluate20('a/(..)', root)).toEqual([root]);
+        });
+
+        it('returns nodes from a parenthesized step in document order', () => {
+            const { root, first, second } = buildTree();
+            expect(evaluate20('a/(../a[2] | ../a[1])', root)).toEqual([first, second]);
+        });
+
+        it('rejects a step that returns both nodes and atomic values (XPTY0018)', () => {
+            const { root } = buildTree();
+            expect(() => evaluate20('a/(., 1)', root)).toThrow(/XPTY0018/);
+        });
+
+        it('rejects a path whose left side is not a node (XPTY0019)', () => {
+            const { root } = buildTree();
+            expect(() => evaluate20('(1, 2)/string()', root)).toThrow(/XPTY0019/);
+        });
+
+        it('rejects a function call step in XPath 1.0', () => {
+            expect(() => parse('a/string()')).toThrow(/XPST0003/);
         });
     });
 

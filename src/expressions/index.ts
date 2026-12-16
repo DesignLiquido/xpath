@@ -42,6 +42,7 @@ export * from './json-to-xml-converter';
 // XPath 3.0 expressions
 export * from './let-expression';
 export * from './simple-map-expression';
+export * from './path-operator-expression';
 export * from './string-concat-expression';
 export * from './string-template-expression';
 export * from './arrow-expression';

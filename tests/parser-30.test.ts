@@ -103,6 +103,15 @@ describe('XPath 3.0 Parser', () => {
             expect(result).toBe(7);
         });
 
+        it('should end the return expression at a comma', () => {
+            const lexer = new XPathLexer('3.0');
+            const parser = new XPath30Parser();
+            const tokens = lexer.scan('(let $x := 1 return $x + 1, 5)');
+            const expr = parser.parse(tokens);
+            const result = expr.evaluate(mockContext);
+            expect(result).toEqual([2, 5]);
+        });
+
         it('should parse let with dependent bindings', () => {
             const lexer = new XPathLexer('3.0');
             const parser = new XPath30Parser();

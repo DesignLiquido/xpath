@@ -9,6 +9,10 @@ import {
     XPathUnionExpression,
     XPathVariableReference,
     RangeExpression,
+    CommaExpression,
+    XPathLocationPath,
+    XPathPathOperatorExpression,
+    XPathStep,
 } from '../expressions';
 import { XPathToken } from '../lexer/token';
 import {
@@ -31,7 +35,27 @@ export class XPath20Parser extends XPathBaseParser {
         this.ensureVersionSupport(['2.0', '3.0', '3.1'], '2.0');
     }
 
+    /**
+     * Expr ::= ExprSingle ("," ExprSingle)*
+     */
     protected parseExpr(): XPathExpression {
+        const first = this.parseExprSingle();
+        if (!this.check('COMMA')) {
+            return first;
+        }
+
+        const operands: XPathExpression[] = [first];
+        while (this.match('COMMA')) {
+            operands.push(this.parseExprSingle());
+        }
+        return new CommaExpression(operands);
+    }
+
+    /**
+     * ExprSingle ::= ForExpr | QuantifiedExpr | IfExpr | OrExpr
+     * (IfExpr is handled as a primary expression.)
+     */
+    protected parseExprSingle(): XPathExpression {
         if (this.checkReservedWord('for')) {
             return this.parseForExpr();
         }
@@ -40,7 +64,47 @@ export class XPath20Parser extends XPathBaseParser {
             return this.parseQuantifiedExpr();
         }
 
-        return super.parseExpr();
+        return super.parseExprSingle();
+    }
+
+    /**
+     * PathExpr: in XPath 2.0 a step can be any filter expression, not only
+     * an axis step, as in `a/string()` or `$x/(b | c)`. The base parser
+     * stops a location path before such a step (see
+     * checkSlashBeforeAxisStep); the path goes on here.
+     */
+    protected parsePathExpr(): XPathExpression {
+        let expr = super.parsePathExpr();
+
+        while (this.match('SLASH', 'DOUBLE_SLASH')) {
+            if (this.previous().type === 'DOUBLE_SLASH') {
+                expr = new XPathPathOperatorExpression(
+                    expr,
+                    new XPathLocationPath([
+                        new XPathStep('descendant-or-self', { type: 'node-type', nodeType: 'node' }),
+                    ], false)
+                );
+            }
+
+            const step = this.isStepStart()
+                ? new XPathLocationPath(this.parseRelativeLocationPath(), false)
+                : this.parseFilterExpr();
+            expr = new XPathPathOperatorExpression(expr, step);
+        }
+
+        return expr;
+    }
+
+    protected checkSlashBeforeAxisStep(): boolean {
+        if (!this.check('SLASH') && !this.check('DOUBLE_SLASH')) {
+            return false;
+        }
+
+        // Look at the token after the slash.
+        this.current++;
+        const isAxisStep = this.isStepStart();
+        this.current--;
+        return isAxisStep;
     }
 
     protected parseUnionExpr(): XPathExpression {
@@ -119,13 +183,13 @@ export class XPath20Parser extends XPathBaseParser {
             throw new Error("Expected 'then' in conditional expression");
         }
         this.advance();
-        const thenExpr = this.parseExpr();
+        const thenExpr = this.parseExprSingle();
 
         if (!(this.check('RESERVED_WORD') && this.peek().lexeme === 'else')) {
             throw new Error("Expected 'else' in conditional expression");
         }
         this.advance();
-        const elseExpr = this.parseExpr();
+        const elseExpr = this.parseExprSingle();
 
         return new XPathConditionalExpression(testExpr, thenExpr, elseExpr);
     }
@@ -145,7 +209,7 @@ export class XPath20Parser extends XPathBaseParser {
             'satisfies',
             "Expected 'satisfies' after quantified expression bindings"
         );
-        const satisfiesExpr = this.parseExpr();
+        const satisfiesExpr = this.parseExprSingle();
 
         return new XPathQuantifiedExpression(quantifier, bindings, satisfiesExpr);
     }
@@ -159,7 +223,7 @@ export class XPath20Parser extends XPathBaseParser {
         } while (this.match('COMMA'));
 
         this.consumeReservedWord('return', "Expected 'return' in for expression");
-        const returnExpr = this.parseExpr();
+        const returnExpr = this.parseExprSingle();
 
         return new XPathForExpression(bindings, returnExpr);
     }
@@ -168,7 +232,7 @@ export class XPath20Parser extends XPathBaseParser {
         this.consume('DOLLAR', "Expected '$' after 'for'");
         const name = this.consume('IDENTIFIER', 'Expected variable name in for binding').lexeme;
         this.consumeReservedWord('in', "Expected 'in' after variable name in for clause");
-        const expression = this.parseExpr();
+        const expression = this.parseExprSingle();
         return { variable: name, expression };
     }
 

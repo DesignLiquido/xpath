@@ -851,7 +851,7 @@ export class XPathFunctionCall extends XPathExpression {
 
     private stringValue(args: XPathResult[], context: XPathContext): string {
         if (args.length === 0) {
-            return context.node?.textContent ?? '';
+            return this.getNodeStringValue(context.node);
         }
         const value = args[0];
         if (Array.isArray(value) && value.length > 0) {

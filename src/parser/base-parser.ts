@@ -212,7 +212,20 @@ export abstract class XPathBaseParser {
 
     // ==================== Expression Parsing ====================
 
+    /**
+     * Expr: in XPath 1.0 a single expression. XPath 2.0+ adds the comma
+     * operator here.
+     */
     protected parseExpr(): XPathExpression {
+        return this.parseExprSingle();
+    }
+
+    /**
+     * ExprSingle: an expression that is not a comma-separated sequence. Used
+     * wherever a comma separates something else, such as function arguments
+     * or variable bindings.
+     */
+    protected parseExprSingle(): XPathExpression {
         return this.parseOrExpr();
     }
 
@@ -337,7 +350,8 @@ export abstract class XPathBaseParser {
         let expr = this.parseFilterExpr();
 
         // Check if followed by '/' or '//'
-        if (this.match('SLASH', 'DOUBLE_SLASH')) {
+        if (this.checkSlashBeforeAxisStep()) {
+            this.advance();
             const isDescendant = this.previous().type === 'DOUBLE_SLASH';
             const steps = this.parseRelativeLocationPath();
 
@@ -445,7 +459,8 @@ export abstract class XPathBaseParser {
 
         steps.push(this.parseStep());
 
-        while (this.match('SLASH', 'DOUBLE_SLASH')) {
+        while (this.checkSlashBeforeAxisStep()) {
+            this.advance();
             const isDescendant = this.previous().type === 'DOUBLE_SLASH';
 
             if (isDescendant) {
@@ -459,6 +474,16 @@ export abstract class XPathBaseParser {
         }
 
         return steps;
+    }
+
+    /**
+     * Whether the current token is '/' or '//' and the location path goes on
+     * past it. In XPath 1.0 every step is an axis step, so it always does;
+     * XPath 2.0+ overrides this to stop before a step that is not an axis
+     * step, such as a function call.
+     */
+    protected checkSlashBeforeAxisStep(): boolean {
+        return this.check('SLASH') || this.check('DOUBLE_SLASH');
     }
 
     protected parseStep(): XPathStep {
@@ -715,7 +740,7 @@ export abstract class XPathBaseParser {
 
         if (!this.check('CLOSE_PAREN')) {
             do {
-                args.push(this.parseExpr());
+                args.push(this.parseExprSingle());
             } while (this.match('COMMA'));
         }
 

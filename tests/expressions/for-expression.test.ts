@@ -82,5 +82,15 @@ describe('XPath 2.0 For Expressions (Phase 3.2)', () => {
             const result = parseEval('for $x in seq(), $y in seq() return $x + $y', context);
             expect(result).toEqual([2, 3, 4, 3, 4, 5, 4, 5, 6]);
         });
+
+        it('parses multiple bindings over comma sequences', () => {
+            const result = parseEval('for $x in (1, 2), $y in (10, 20) return $x * $y', {});
+            expect(result).toEqual([10, 20, 20, 40]);
+        });
+
+        it('ends the return expression at a comma', () => {
+            const result = parseEval('(for $x in (1, 2) return $x * 10, 5)', {});
+            expect(result).toEqual([10, 20, 5]);
+        });
     });
 });

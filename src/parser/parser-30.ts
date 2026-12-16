@@ -18,7 +18,6 @@ import {
     XPathFunctionCall,
     XPathNumberLiteral,
     XPathVariableReference,
-    CommaExpression,
 } from '../expressions';
 import { XPathLetExpression, XPathLetBinding } from '../expressions/let-expression';
 import { XPathSimpleMapExpression } from '../expressions/simple-map-expression';
@@ -57,41 +56,15 @@ export class XPath30Parser extends XPath20Parser {
     }
 
     /**
-     * Override parseExpr to handle:
-     * 1. Let expressions: let $x := expr return expr
-     * 2. Sequence construction: expr, expr, expr (comma operator)
-     */
-    protected parseExpr(): XPathExpression {
-        // Let expression: let $x := expr, $y := expr return expr
-        if (this.checkReservedWordInternal('let')) {
-            return this.parseLetExpr();
-        }
-
-        // Parse the first expression
-        const first = this.parseExprSingle();
-
-        // Check for comma (sequence construction)
-        if (this.check('COMMA')) {
-            const operands: XPathExpression[] = [first];
-            while (this.match('COMMA')) {
-                operands.push(this.parseExprSingle());
-            }
-            return new CommaExpression(operands);
-        }
-
-        return first;
-    }
-
-    /**
-     * Parse a single expression (not comma-separated).
+     * ExprSingle: XPath 3.0 adds let expressions to those of XPath 2.0.
+     * The comma operator is inherited from XPath20Parser.parseExpr.
      */
     protected parseExprSingle(): XPathExpression {
-        // ExprSingle allows FLWOR expressions like let/for without top-level comma sequences
         if (this.checkReservedWordInternal('let')) {
             return this.parseLetExpr();
         }
 
-        return super.parseExpr();
+        return super.parseExprSingle();
     }
 
     /**
@@ -551,7 +524,7 @@ export class XPath30Parser extends XPath20Parser {
         } while (this.match('COMMA'));
 
         this.consumeReservedWordInternal('return', "Expected 'return' in let expression");
-        const returnExpr = this.parseExpr();
+        const returnExpr = this.parseExprSingle();
 
         return new XPathLetExpression(bindings, returnExpr);
     }

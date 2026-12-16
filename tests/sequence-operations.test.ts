@@ -5,6 +5,8 @@
  */
 
 import { XPathContext, createContext } from '../src/context';
+import { XPathLexer } from '../src/lexer';
+import { createXPathParser } from '../src/parser';
 import {
     CommaExpression,
     RangeExpression,
@@ -128,6 +130,35 @@ describe('XPath 2.0 Sequences & Operators (Phase 2.1)', () => {
                     new LiteralExpression(2),
                 ]);
                 expect(expr.toString()).toMatch(/1\s*,\s*2/);
+            });
+
+            describe('parsing', () => {
+                const parseEval = (version: '1.0' | '2.0' | '3.0', expression: string): any =>
+                    createXPathParser(version).parse(new XPathLexer(version).scan(expression)).evaluate(mockContext);
+
+                test('parses a comma sequence in XPath 2.0', () => {
+                    expect(parseEval('2.0', '(1, 2, 3)')).toEqual([1, 2, 3]);
+                });
+
+                test('parses a comma sequence in XPath 3.0', () => {
+                    expect(parseEval('3.0', '(1, 2, 3)')).toEqual([1, 2, 3]);
+                });
+
+                test('keeps commas between function arguments as separators', () => {
+                    expect(parseEval('2.0', "concat('a', 'b', 'c')")).toBe('abc');
+                });
+
+                test('takes a for expression as one item of a sequence', () => {
+                    expect(parseEval('2.0', '(for $x in (1, 2) return $x, 9)')).toEqual([1, 2, 9]);
+                });
+
+                test('takes a conditional as one item of a sequence', () => {
+                    expect(parseEval('2.0', '(if (true()) then 1 else 2, 3)')).toEqual([1, 3]);
+                });
+
+                test('rejects a comma sequence in XPath 1.0', () => {
+                    expect(() => parseEval('1.0', '(1, 2)')).toThrow(/XPST0003/);
+                });
             });
         });
 
