@@ -118,7 +118,7 @@ export class XPathBinaryExpression extends XPathExpression {
         if (!node) return '';
 
         // Text node or attribute
-        if (node.nodeType === 3 || node.nodeType === 2) {
+        if (node.nodeType === 3 || node.nodeType === 4 || node.nodeType === 2) {
             return node.nodeValue || node.textContent || '';
         }
 
@@ -131,7 +131,7 @@ export class XPathBinaryExpression extends XPathExpression {
         if (node.childNodes) {
             let text = '';
             for (const child of Array.from(node.childNodes as ArrayLike<any>)) {
-                if (child.nodeType === 3) {
+                if (child.nodeType === 3 || child.nodeType === 4) {
                     text += child.nodeValue || '';
                 } else if (child.nodeType === 1) {
                     text += this.getStringValue(child);

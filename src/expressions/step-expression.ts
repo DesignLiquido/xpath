@@ -424,7 +424,7 @@ export class XPathStep extends XPathExpression {
                     case 'node':
                         return true; // matches any node
                     case 'text':
-                        return nodeType === 3; // text node
+                        return nodeType === 3 || nodeType === 4; // a CDATA section is text (XPath 1.0 section 5.7)
                     case 'comment':
                         return nodeType === 8; // comment node
                     case 'processing-instruction':

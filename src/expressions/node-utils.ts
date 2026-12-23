@@ -18,8 +18,8 @@ export function getStringValueFromNode(node: any): string | null {
     if (typeof node !== 'object') return null;
     if (typeof node.nodeType !== 'number') return null;
 
-    // Text node or attribute node — value is stored directly in nodeValue
-    if (node.nodeType === 3 || node.nodeType === 2) {
+    // Text node, CDATA section or attribute node — value is stored directly in nodeValue
+    if (node.nodeType === 3 || node.nodeType === 4 || node.nodeType === 2) {
         const v = node.nodeValue;
         return (v !== null && v !== undefined && v !== 'null') ? String(v) : '';
     }
@@ -33,8 +33,8 @@ export function getStringValueFromNode(node: any): string | null {
 
         let text = '';
         for (const child of children) {
-            if (child.nodeType === 3) {
-                // Text node
+            if (child.nodeType === 3 || child.nodeType === 4) {
+                // Text node or CDATA section
                 const v = child.nodeValue;
                 if (v !== null && v !== undefined && v !== 'null') {
                     text += String(v);

@@ -947,7 +947,7 @@ export class XPathFunctionCall extends XPathExpression {
         let text = '';
         for (let i = 0; i < node.childNodes.length; i++) {
             const child = node.childNodes[i];
-            if (child.nodeType === 3) { // Text node
+            if (child.nodeType === 3 || child.nodeType === 4) { // Text node or CDATA section
                 text += child.nodeValue ?? '';
             } else if (child.nodeType === 1) { // Element node
                 text += this.getDescendantTextContent(child);

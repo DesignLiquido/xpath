@@ -430,6 +430,18 @@ describe('Location Path and Step Expression Evaluation', () => {
             expect((result as any[]).length).toBe(1);
         });
 
+        it('should treat a CDATA section as text', () => {
+            const root = createNode('root');
+            root.textContent = undefined;
+            const cdata = { ...createTextNode('hello', root), nodeName: '#cdata-section', nodeType: 4 };
+            root.childNodes = [cdata];
+            const context: XPathContext = { node: root, position: 1, size: 1 };
+
+            expect(parse('child::text()').evaluate(context)).toEqual([cdata]);
+            expect(parse("self::node() = 'hello'").evaluate(context)).toBe(true);
+            expect(parse("contains(self::node(), 'ell')").evaluate(context)).toBe(true);
+        });
+
         it('should match node() node test', () => {
             const root = createNode('root');
             const child = createNode('elem', 1, root);

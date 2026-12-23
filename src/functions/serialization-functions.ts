@@ -407,8 +407,8 @@ function serializeNodeAsHTML(
 
         result += `</${tagName}>`;
         return result;
-    } else if (node.nodeType === 3) {
-        // Text
+    } else if (node.nodeType === 3 || node.nodeType === 4) {
+        // Text or CDATA section
         return escapeXML((node as any).nodeValue || '');
     } else if (node.nodeType === 8) {
         // Comment
@@ -426,8 +426,8 @@ function extractTextContent(node: XPathNode): string {
         return String(node);
     }
 
-    if (node.nodeType === 3) {
-        // Text node
+    if (node.nodeType === 3 || node.nodeType === 4) {
+        // Text node or CDATA section
         return (node as any).nodeValue || '';
     }
 

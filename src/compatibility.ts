@@ -229,6 +229,7 @@ export function getNodeStringValue(node: XPathNode): string {
         case 2: // ATTRIBUTE_NODE
             return (node as any).value ?? (node as any).nodeValue ?? '';
         case 3: // TEXT_NODE
+        case 4: // CDATA_SECTION_NODE
             return (node as any).nodeValue ?? '';
         case 7: // PROCESSING_INSTRUCTION_NODE
             return (node as any).nodeValue ?? '';

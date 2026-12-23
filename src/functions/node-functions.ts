@@ -396,9 +396,9 @@ function getDescendantTextContent(node: XPathNode): string {
 
     if ('childNodes' in node && Array.isArray(node.childNodes)) {
         for (const child of node.childNodes) {
-            if (child.nodeType === 3) {
-                // TEXT_NODE
-                parts.push(child.textContent ?? '');
+            if (child.nodeType === 3 || child.nodeType === 4) {
+                // TEXT_NODE or CDATA_SECTION_NODE
+                parts.push(child.textContent ?? child.nodeValue ?? '');
             } else if (child.nodeType === 1) {
                 // ELEMENT_NODE
                 parts.push(getDescendantTextContent(child as XPathNode));
@@ -509,6 +509,7 @@ function buildPathSegment(node: XPathNode): string {
         case 2: // ATTRIBUTE_NODE
             return `@${nodeName}`;
         case 3: // TEXT_NODE
+        case 4: // CDATA_SECTION_NODE
             return 'text()';
         case 7: // PROCESSING_INSTRUCTION_NODE
             return `processing-instruction(${nodeName})`;

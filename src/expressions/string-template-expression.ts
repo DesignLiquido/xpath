@@ -100,8 +100,8 @@ export class StringTemplateExpression implements XPathExpression {
             return String(node.textContent);
         }
 
-        if (node.nodeType === 3) {
-            // TEXT_NODE
+        if (node.nodeType === 3 || node.nodeType === 4) {
+            // TEXT_NODE or CDATA_SECTION_NODE
             return node.data || node.textContent || '';
         }
 
@@ -121,9 +121,9 @@ export class StringTemplateExpression implements XPathExpression {
 
         if ('childNodes' in node && Array.isArray(node.childNodes)) {
             for (const child of node.childNodes) {
-                if (child.nodeType === 3) {
-                    // TEXT_NODE
-                    parts.push(child.textContent ?? child.data ?? '');
+                if (child.nodeType === 3 || child.nodeType === 4) {
+                    // TEXT_NODE or CDATA_SECTION_NODE
+                    parts.push(child.textContent ?? child.data ?? child.nodeValue ?? '');
                 } else if (child.nodeType === 1) {
                     // ELEMENT_NODE
                     parts.push(this.getDescendantTextContent(child));
