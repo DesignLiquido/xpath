@@ -9,13 +9,14 @@
  *
  * These operators:
  * - Work only on nodes
- * - Return boolean results
+ * - Return boolean results, or the empty sequence if an operand is empty
  * - Use object identity for node comparison
  * - Are not available in XPath 1.0
  */
 
 import { XPathExpression } from './expression';
-import { XPathContext } from '../context';
+import { XPathContext, XPathResult } from '../context';
+import { typeMismatch } from '../errors';
 
 export type NodeComparisonOperator = 'is' | '<<' | '>>';
 
@@ -41,7 +42,7 @@ export class NodeComparisonExpression extends XPathExpression {
         super();
     }
 
-    evaluate(context: XPathContext): boolean {
+    evaluate(context: XPathContext): XPathResult {
         // Evaluate both operands
         const leftValue = this.left.evaluate(context);
         const rightValue = this.right.evaluate(context);
@@ -49,6 +50,10 @@ export class NodeComparisonExpression extends XPathExpression {
         // Extract single nodes from sequences
         const leftNode = this.extractNode(leftValue);
         const rightNode = this.extractNode(rightValue);
+
+        if (leftNode === undefined || rightNode === undefined) {
+            return [];
+        }
 
         // Both must be nodes
         if (!this.isNode(leftNode) || !this.isNode(rightNode)) {
@@ -89,11 +94,10 @@ export class NodeComparisonExpression extends XPathExpression {
             if (value.length === 1) {
                 return value[0];
             }
-            // Multiple nodes - use first
-            return value[0];
+            throw typeMismatch('a single node', `${value.length} items`, `'${this.operator}' comparison`);
         }
 
-        return undefined;
+        return value;
     }
 
     /**

@@ -14,11 +14,12 @@
  *
  * Division by zero:
  * - `div` returns INF or -INF
- * - `idiv` raises XPDY0002 error
+ * - `idiv` raises FOAR0001 error
  * - `mod` by 0 raises XPDY0002 error
  */
 
 import { XPathContext } from '../context';
+import { divisionByZero, XPathDynamicError } from '../errors';
 import { XPathExpression } from './expression';
 import { getStringValueFromNode } from './node-utils';
 
@@ -85,9 +86,12 @@ export class XPathArithmeticExpression extends XPathExpression {
                 return leftNum / rightNum; // Allows Infinity
             case 'idiv':
                 if (rightNum === 0) {
-                    throw new Error('XPDY0002: Integer division by zero');
+                    throw divisionByZero();
                 }
-                return Math.trunc(leftNum / rightNum);
+                if (isNaN(leftNum) || isNaN(rightNum) || !isFinite(leftNum)) {
+                    throw new XPathDynamicError('FOAR0002', `Cannot calculate ${leftNum} idiv ${rightNum}`);
+                }
+                return Math.trunc(leftNum / rightNum) + 0; // An integer has no negative zero
             case 'mod':
                 if (rightNum === 0) {
                     throw new Error('XPDY0002: Modulo by zero');

@@ -18,11 +18,13 @@ export * from './conditional-expression';
 export * from './for-expression';
 export * from './quantified-expression';
 export * from './instance-of-expression';
+export * from './cast-expression';
 export * from './castable-expression';
 export * from './treat-expression';
 
 // Sequence expressions
 export * from './union-expression';
+export { IntersectExpression, ExceptExpression } from './sequence-operations';
 export * from './sequence-construction';
 
 // Predicates

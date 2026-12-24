@@ -252,7 +252,7 @@ describe('XPath 2.0 Arithmetic Expressions (Phase 2.4)', () => {
                     new LiteralExpression(0),
                     'idiv'
                 );
-                expect(() => expr.evaluate(mockContext)).toThrow('XPDY0002');
+                expect(() => expr.evaluate(mockContext)).toThrow('Division by zero');
             });
 
             it('should handle zero divided by number', () => {

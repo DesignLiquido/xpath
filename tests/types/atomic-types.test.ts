@@ -103,6 +103,9 @@ describe('Atomic Types', () => {
 
         it('should throw error for invalid values', () => {
             expect(() => castAs('abc', 'decimal')).toThrow();
+            expect(() => castAs('12abc', 'decimal')).toThrow();
+            expect(() => castAs('1e2', 'decimal')).toThrow();
+            expect(castAs('1e2', 'double')).toBe(100);
             expect(() => castAs(Infinity, 'decimal')).toThrow();
             expect(() => castAs(NaN, 'decimal')).toThrow();
         });

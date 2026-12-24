@@ -82,6 +82,20 @@ describe('Parser exports', () => {
             expect(() => evaluate('1 eq 1 eq 1')).toThrow('Unexpected token: eq');
         });
 
+        it.each(['2.0', '3.0', '3.1'] as const)('parses idiv, cast as and their precedence in %s', (version) => {
+            const evaluate = (expression: string) =>
+                createXPathParser(version).parse(new XPathLexer(version).scan(expression)).evaluate({});
+            expect(evaluate('1 + 7 idiv 2')).toBe(4);
+            expect(evaluate('7 idiv 2 * 2')).toBe(6);
+            expect(evaluate('10 idiv 3 mod 2')).toBe(1);
+            expect(evaluate("'3' cast as xs:integer * 2")).toBe(6);
+            expect(evaluate("'3' cast as xs:integer + 2")).toBe(5);
+            expect(evaluate("'3' cast as xs:integer instance of xs:integer")).toBe(true);
+            expect(evaluate('() cast as xs:integer?')).toEqual([]);
+            expect(() => evaluate('() cast as xs:integer')).toThrow('a single item');
+            expect(() => evaluate("'12abc' cast as xs:integer")).toThrow('Cannot cast "12abc" to xs:integer');
+        });
+
         it('does not parse value comparisons in 1.0', () => {
             const tokens = new XPathLexer('1.0').scan('1 eq 1');
             expect(() => new XPath10Parser().parse(tokens)).toThrow('Unexpected token: eq');

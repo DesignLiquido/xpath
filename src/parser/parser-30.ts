@@ -99,18 +99,18 @@ export class XPath30Parser extends XPath20Parser {
     }
 
     /**
-     * Override parseUnionExpr to insert simple map operator (!) parsing.
-     * Precedence: ! is just above union (|)
+     * XPath 3.0 inserts the simple map operator (!) here.
+     * Precedence: ! is just above intersect and except
      */
-    protected parseUnionExpr(): XPathExpression {
-        let left = this.parseSimpleMapExpr();
+    protected parseIntersectExceptOperand(): XPathExpression {
+        return this.parseSimpleMapExpr();
+    }
 
-        while (this.match('PIPE')) {
-            const right = this.parseSimpleMapExpr();
-            left = new (require('../expressions').XPathUnionExpression)(left, right);
-        }
-
-        return left;
+    /**
+     * XPath 3.1 inserts the arrow operator (=>) here.
+     */
+    protected parseCastOperand(): XPathExpression {
+        return this.parseArrowExpr();
     }
 
     /**
@@ -167,7 +167,7 @@ export class XPath30Parser extends XPath20Parser {
      * Internal method to parse castable expression level.
      */
     private parseCastableExprInternal(): XPathExpression {
-        let expr = this.parseArrowExpr();
+        let expr = this.parseCastExpr();
 
         if (this.checkReservedWordInternal('castable')) {
             this.advance();

@@ -5,6 +5,18 @@
 import { AtomicType, AtomicTypeImpl, XS_NAMESPACE } from './base';
 
 /**
+ * Converts a string to a number. Unlike `parseFloat`, gives NaN if there is
+ * anything after the number, as in `12abc`.
+ */
+function parseNumber(value: string, allowsExponent: boolean): number {
+    const pattern = allowsExponent
+        ? /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
+        : /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
+    const trimmed = value.trim();
+    return pattern.test(trimmed) ? Number(trimmed) : NaN;
+}
+
+/**
  * xs:decimal - arbitrary precision decimal numbers
  */
 export class DecimalTypeImpl extends AtomicTypeImpl {
@@ -22,7 +34,7 @@ export class DecimalTypeImpl extends AtomicTypeImpl {
     cast(value: any): number {
         if (typeof value === 'number' && isFinite(value)) return value;
         if (typeof value === 'string') {
-            const num = parseFloat(value);
+            const num = parseNumber(value, false);
             if (!isFinite(num)) throw new Error(`Cannot cast "${value}" to xs:decimal`);
             return num;
         }
@@ -49,7 +61,7 @@ export class FloatTypeImpl extends AtomicTypeImpl {
             if (value === 'INF') return Infinity;
             if (value === '-INF') return -Infinity;
             if (value === 'NaN') return NaN;
-            const num = parseFloat(value);
+            const num = parseNumber(value, true);
             if (isNaN(num)) throw new Error(`Cannot cast "${value}" to xs:float`);
             return num;
         }
@@ -76,7 +88,7 @@ export class DoubleTypeImpl extends AtomicTypeImpl {
             if (value === 'INF') return Infinity;
             if (value === '-INF') return -Infinity;
             if (value === 'NaN') return NaN;
-            const num = parseFloat(value);
+            const num = parseNumber(value, true);
             if (isNaN(num)) throw new Error(`Cannot cast "${value}" to xs:double`);
             return num;
         }

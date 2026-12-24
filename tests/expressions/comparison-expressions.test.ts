@@ -509,6 +509,25 @@ describe('XPath 2.0 Comparison Expressions (Phase 2.3)', () => {
                 expect(() => expr.evaluate(mockContext)).toThrow('requires node');
             });
 
+            it('should return the empty sequence if an operand is empty', () => {
+                const expr = new NodeComparisonExpression(
+                    new LiteralExpression(createTestNode('node1')),
+                    'is',
+                    new LiteralExpression([])
+                );
+                expect(expr.evaluate(mockContext)).toEqual([]);
+            });
+
+            it('should error on more than one node', () => {
+                const node = createTestNode('node1');
+                const expr = new NodeComparisonExpression(
+                    new LiteralExpression([node, createTestNode('node2')]),
+                    'is',
+                    new LiteralExpression(node)
+                );
+                expect(() => expr.evaluate(mockContext)).toThrow('a single node');
+            });
+
             it('should extract single node from single-item sequence', () => {
                 const node = createTestNode('node1');
                 const expr = new NodeComparisonExpression(

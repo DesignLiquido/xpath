@@ -2,6 +2,7 @@ import { XPathContext } from '../context';
 import { castAs } from '../types';
 import { SequenceType, OccurrenceIndicator } from '../types/sequence-type';
 import { XPathExpression } from './expression';
+import { getStringValueFromNode } from './node-utils';
 
 /**
  * XPath 2.0 castable as expression (Section 3.10.3)
@@ -42,7 +43,7 @@ export class XPathCastableExpression extends XPathExpression {
         }
 
         try {
-            castAs(item, itemType.atomicType.name);
+            castAs(getStringValueFromNode(item) ?? item, itemType.atomicType.name);
             return true;
         } catch {
             return false;
