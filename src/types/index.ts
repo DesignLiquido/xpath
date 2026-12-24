@@ -112,7 +112,7 @@ export {
     BooleanTypeImpl,
 } from './simple-types';
 export { DecimalTypeImpl, FloatTypeImpl, DoubleTypeImpl, IntegerTypeImpl } from './numeric-types';
-export { DurationTypeImpl, DateTimeTypeImpl, DateTypeImpl, TimeTypeImpl } from './datetime-types';
+export { DurationTypeImpl, DerivedDurationTypeImpl, DateTimeTypeImpl, DateTypeImpl, TimeTypeImpl } from './datetime-types';
 export {
     parseDuration,
     parseTime,
@@ -137,7 +137,7 @@ export {
 export { HexBinaryTypeImpl, Base64BinaryTypeImpl } from './binary-types';
 export { AnyURITypeImpl, QNameTypeImpl, createXPathQName, isXPathQName, resolveQNamePrefix } from './uri-qname-types';
 export type { XPathQName } from './uri-qname-types';
-export { isAtomicObject } from './atomic-object';
+export { getComparableValues, isAtomicObject } from './atomic-object';
 export type { XPathAtomicObject } from './atomic-object';
 export type { XPathGregorian } from './gregorian-types';
 export { IntegerDerivedTypeImpl } from './integer-derived-types';
@@ -180,6 +180,7 @@ import { FloatTypeImpl } from './numeric-types';
 import { DoubleTypeImpl } from './numeric-types';
 import { IntegerTypeImpl } from './numeric-types';
 import { DurationTypeImpl } from './datetime-types';
+import { DerivedDurationTypeImpl } from './datetime-types';
 import { DateTimeTypeImpl } from './datetime-types';
 import { DateTypeImpl } from './datetime-types';
 import { TimeTypeImpl } from './datetime-types';
@@ -208,6 +209,8 @@ const decimalType = new DecimalTypeImpl(anyAtomicType);
 const floatType = new FloatTypeImpl(anyAtomicType);
 const doubleType = new DoubleTypeImpl(anyAtomicType);
 const durationType = new DurationTypeImpl(anyAtomicType);
+const yearMonthDurationType = new DerivedDurationTypeImpl('yearMonthDuration', durationType);
+const dayTimeDurationType = new DerivedDurationTypeImpl('dayTimeDuration', durationType);
 const dateTimeType = new DateTimeTypeImpl(anyAtomicType);
 const dateType = new DateTypeImpl(dateTimeType, dateTimeType);
 const timeType = new TimeTypeImpl(dateTimeType, dateTimeType);
@@ -313,6 +316,8 @@ export const ATOMIC_TYPES: Record<string, AtomicType> = {
     double: doubleType,
     integer: integerType,
     duration: durationType,
+    yearMonthDuration: yearMonthDurationType,
+    dayTimeDuration: dayTimeDurationType,
     dateTime: dateTimeType,
     date: dateType,
     time: timeType,

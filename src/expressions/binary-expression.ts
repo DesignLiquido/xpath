@@ -1,7 +1,7 @@
 import { XPathContext } from '../context';
 import { typeMismatch } from '../errors';
-import { getAtomicType, isAtomicObject, isXPathDate, isXPathTime, parseTime, parseXPathDate, parseXPathDateTime } from '../types';
-import type { XPathTime } from '../types';
+import { getAtomicType, getComparableValues, isAtomicObject, isXPathDate, isXPathTime, parseTime, parseXPathDate, parseXPathDateTime } from '../types';
+import type { XPathAtomicObject, XPathTime } from '../types';
 import { XPathExpression } from './expression';
 
 function isDateOrTime(value: any): value is Date | XPathTime {
@@ -97,24 +97,26 @@ export class XPathBinaryExpression extends XPathExpression {
     }
 
     /**
-     * Compares two items when there are values of xs:duration, xs:QName or the gregorian
-     * types among the operands. They can be equal, but have no order. Text is converted to
-     * the type of the other item, except to xs:QName, for which it has no namespace.
+     * Compares two items when there are durations, xs:QName values or values of the gregorian
+     * types among the operands. Text is converted to the type of the other item, except to
+     * xs:QName, for which it has no namespace.
      */
     private compareAtomicObjects(left: any, right: any, operator: string): boolean {
         const type = (isAtomicObject(left) ? left : right).atomicType;
-        const toKey = (item: any): string => {
-            if (isAtomicObject(item) && item.atomicType === type) return item.comparisonKey;
+        const toAtomicObject = (item: any): XPathAtomicObject => {
+            if (isAtomicObject(item)) return item;
             const value = item?.nodeType !== undefined ? this.getStringValue(item) : item;
             if (typeof value !== 'string' || type === 'QName') {
-                throw typeMismatch(`xs:${type}`, isAtomicObject(item) ? `xs:${item.atomicType}` : typeof value, 'comparison');
+                throw typeMismatch(`xs:${type}`, typeof value, 'comparison');
             }
-            return getAtomicType(type)!.cast(value).comparisonKey;
+            return getAtomicType(type)!.cast(value);
         };
-        if (operator !== '=' && operator !== '!=') {
-            throw typeMismatch('values with an order', `xs:${type}`, 'comparison');
-        }
-        return this.comparePrimitives(toKey(left), toKey(right), operator);
+        const [leftValue, rightValue] = getComparableValues(
+            toAtomicObject(left),
+            toAtomicObject(right),
+            operator === '=' || operator === '!='
+        );
+        return this.comparePrimitives(leftValue, rightValue, operator);
     }
 
     private compareNodeSets(left: any[], right: any[], operator: string): boolean {

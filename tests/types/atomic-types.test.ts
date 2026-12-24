@@ -253,6 +253,13 @@ describe('Atomic Types', () => {
             ['duration', 'PT0.5S', 'PT0.5S'],
             ['duration', '-P1DT1S', '-P1DT1S'],
             ['duration', '-P0D', 'PT0S'],
+            ['yearMonthDuration', 'P13M', 'P1Y1M'],
+            ['yearMonthDuration', '-P1Y', '-P1Y'],
+            ['yearMonthDuration', 'P0Y', 'P0M'],
+            ['dayTimeDuration', 'PT36H', 'P1DT12H'],
+            ['dayTimeDuration', 'P1DT1M', 'P1DT1M'],
+            ['dayTimeDuration', 'PT5M', 'PT5M'],
+            ['dayTimeDuration', 'P0D', 'PT0S'],
             ['QName', 'element', 'element'],
             ['QName', ' ex:élément ', 'ex:élément'],
             ['gYear', '2024', '2024'],
@@ -267,7 +274,9 @@ describe('Atomic Types', () => {
         });
 
         it.each([
-            ['duration', 'P1DT'], ['duration', ''], ['QName', ''], ['QName', 'a b'], ['QName', '1a'], ['QName', 'a:b:c'],
+            ['duration', 'P1DT'], ['duration', ''], ['yearMonthDuration', 'P1D'], ['yearMonthDuration', 'P1YT1H'],
+            ['yearMonthDuration', 'P1DT5M'], ['dayTimeDuration', 'P1Y'], ['dayTimeDuration', 'P1M'],
+            ['dayTimeDuration', 'P1M1DT1M'], ['dayTimeDuration', 'P'], ['QName', ''], ['QName', 'a b'], ['QName', '1a'], ['QName', 'a:b:c'],
             ['QName', ':a'], ['gYear', '24'], ['gYear', '02024'], ['gMonthDay', '--02-30'], ['gMonthDay', '--04-31'],
             ['gDay', '---06+15:00'],
         ])('rejects the %s "%s"', (type, value) => {
@@ -294,6 +303,22 @@ describe('Atomic Types', () => {
                 const typed = castAs(value, types[i]);
                 expect(types.filter((type) => isInstanceOf(typed, type))).toEqual([types[i]]);
             });
+        });
+
+        it('casts between the durations', () => {
+            const duration = castAs('-P1Y2M3DT4H', 'duration');
+            expect(String(castAs(duration, 'yearMonthDuration'))).toBe('-P1Y2M');
+            expect(String(castAs(duration, 'dayTimeDuration'))).toBe('-P3DT4H');
+            const months = castAs('P14M', 'yearMonthDuration');
+            expect(String(castAs(months, 'duration'))).toBe('P1Y2M');
+            expect(String(castAs(months, 'dayTimeDuration'))).toBe('PT0S');
+        });
+
+        it('takes the derived durations for durations, but not the opposite', () => {
+            const months = castAs('P1M', 'yearMonthDuration');
+            expect(isInstanceOf(months, 'duration')).toBe(true);
+            expect(isInstanceOf(months, 'dayTimeDuration')).toBe(false);
+            expect(isInstanceOf(castAs(months, 'duration'), 'yearMonthDuration')).toBe(false);
         });
 
         it('takes plain objects', () => {

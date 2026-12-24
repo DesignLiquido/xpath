@@ -5,7 +5,10 @@
 import { XPathAtomicObject, addProperties, createAtomicObject, isAtomicObject } from './atomic-object';
 import { AtomicType, AtomicTypeImpl, XS_NAMESPACE } from './base';
 
-/** A value of type xs:duration. If it is negative, so are its components. */
+/**
+ * A value of type xs:duration, or of xs:yearMonthDuration or xs:dayTimeDuration, which are
+ * derived from it. If it is negative, so are its components.
+ */
 export interface XPathDuration extends XPathAtomicObject {
     readonly negative: boolean;
     readonly years: number;
@@ -60,19 +63,29 @@ interface DurationComponents {
     seconds?: number;
 }
 
+export type DurationTypeName = 'duration' | 'yearMonthDuration' | 'dayTimeDuration';
+
 /**
  * As a string, a duration is in its canonical form: P13M is P1Y1M, and PT36H is P1DT12H.
+ * The derived types drop the components that they don't have.
  */
-export function createXPathDuration(components: DurationComponents): XPathDuration {
-    const { years = 0, months = 0, days = 0, hours = 0, minutes = 0, seconds = 0 } = components;
+export function createXPathDuration(
+    components: DurationComponents,
+    typeName: DurationTypeName = 'duration'
+): XPathDuration {
+    const { years = 0, months = 0 } = typeName === 'dayTimeDuration' ? {} : components;
+    const { days = 0, hours = 0, minutes = 0, seconds = 0 } = typeName === 'yearMonthDuration' ? {} : components;
     const totalMonths = years * 12 + months;
     const totalSeconds = Number((((days * 24 + hours) * 60 + minutes) * 60 + seconds).toFixed(9));
     const text = formatDuration(totalMonths, totalSeconds);
+    // Only durations of the same unit have an order: a month can be shorter or longer than 30 days.
+    const order = { duration: undefined, yearMonthDuration: totalMonths, dayTimeDuration: totalSeconds }[typeName];
     return createAtomicObject(
-        'duration',
+        typeName,
         { negative: text[0] === '-', years, months, days, hours, minutes, seconds },
+        typeName === 'yearMonthDuration' && totalMonths === 0 ? 'P0M' : text,
         text,
-        text
+        { primitiveType: 'duration', order }
     );
 }
 
@@ -388,6 +401,32 @@ export class DurationTypeImpl extends AtomicTypeImpl {
             return parseDuration(value);
         }
         throw new Error(`Cannot cast ${typeof value} to xs:duration`);
+    }
+}
+
+/**
+ * xs:yearMonthDuration (years and months) and xs:dayTimeDuration (days to seconds)
+ */
+export class DerivedDurationTypeImpl extends AtomicTypeImpl {
+    constructor(
+        private readonly typeName: 'yearMonthDuration' | 'dayTimeDuration',
+        baseType: AtomicType
+    ) {
+        super(typeName, XS_NAMESPACE, baseType, baseType);
+    }
+
+    validate(value: any): boolean {
+        return isAtomicObject(value) && value.atomicType === this.typeName;
+    }
+
+    cast(value: any): XPathDuration {
+        if (this.validate(value)) return value;
+        // A string can't have the components of the other type, but a duration loses them.
+        const otherComponents = this.typeName === 'yearMonthDuration' ? /[DT]/ : /^[^T]*[YM]/;
+        if (typeof value === 'string' && otherComponents.test(value)) {
+            throw new Error(`Invalid ${this.typeName} format: "${value}"`);
+        }
+        return createXPathDuration(this.baseType!.cast(value), this.typeName);
     }
 }
 

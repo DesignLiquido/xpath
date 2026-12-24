@@ -19,7 +19,7 @@
 import { XPathExpression } from './expression';
 import { XPathContext, XPathResult } from '../context';
 import { typeMismatch } from '../errors';
-import { isAtomicObject, isXPathTime } from '../types';
+import { getComparableValues, isAtomicObject, isXPathTime } from '../types';
 import { getStringValueFromNode } from './node-utils';
 
 export type ValueComparisonOperator = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge';
@@ -136,12 +136,8 @@ export class ValueComparisonExpression extends XPathExpression {
             return [left.getTime(), right.getTime()];
         }
 
-        // xs:duration, xs:QName and the gregorian types can be equal, but have no order
-        if (isAtomicObject(left) && isAtomicObject(right) && left.atomicType === right.atomicType) {
-            if (operator !== 'eq' && operator !== 'ne') {
-                throw typeMismatch('values with an order', `xs:${left.atomicType}`, 'value comparison');
-            }
-            return [left.comparisonKey, right.comparisonKey];
+        if (isAtomicObject(left) && isAtomicObject(right)) {
+            return getComparableValues(left, right, operator === 'eq' || operator === 'ne');
         }
 
         // A date or time is not comparable with other types. The remaining objects
