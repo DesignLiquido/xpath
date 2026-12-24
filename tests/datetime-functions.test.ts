@@ -40,6 +40,7 @@ import {
     adjustTimeToTimezone,
 } from '../src/functions/datetime-functions';
 import { createContext } from '../src/context';
+import { castAs } from '../src/types';
 
 describe('XPath Date/Time Functions (XPath 2.0+)', () => {
     // Dummy node for context creation
@@ -526,5 +527,14 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
             const result = timezoneFromDateTime('2025-06-15T14:30:45');
             expect(result).toBeNull();
         });
+    });
+});
+
+describe('Components of an xs:date value', () => {
+    it('are those of the date as written', () => {
+        for (const value of ['2024-05-06', '2024-05-06Z', '2024-05-06+14:00']) {
+            const date = castAs(value, 'date');
+            expect([yearFromDate(date), monthFromDate(date), dayFromDate(date)]).toEqual([2024, 5, 6]);
+        }
     });
 });

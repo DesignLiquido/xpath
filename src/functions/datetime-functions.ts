@@ -5,6 +5,7 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
+import { isXPathDate } from '../types/datetime-types';
 
 // ============================================================================
 // Current Date/Time Functions
@@ -372,6 +373,12 @@ function toString(value: XPathResult): string {
 }
 
 function parseDateTime(value: XPathResult): Date | null {
+    const item = Array.isArray(value) ? value[0] : value;
+    if (isXPathDate(item)) {
+        // The components are read in the local time zone.
+        return new Date(item.year, item.month - 1, item.day);
+    }
+
     const str = toString(value);
     if (!str) return null;
 

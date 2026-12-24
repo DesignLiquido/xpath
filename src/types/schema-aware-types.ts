@@ -7,6 +7,7 @@
 
 import { SchemaType, ElementDeclaration, AttributeDeclaration } from '../schema/validator';
 import { XPathNode } from './index';
+import { isXPathDate } from './datetime-types';
 import { getPSVI, getSchemaType, getTypedValue } from '../schema/psvi';
 
 /**
@@ -145,6 +146,9 @@ export function getSchemaAwareType(value: any): SchemaAwareType | null {
     }
     if (typeof value === 'boolean') {
         return BUILTIN_TYPES.get('boolean') || null;
+    }
+    if (isXPathDate(value)) {
+        return BUILTIN_TYPES.get('date') || null;
     }
     if (value instanceof Date) {
         return BUILTIN_TYPES.get('dateTime') || null;

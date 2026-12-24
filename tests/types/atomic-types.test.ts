@@ -235,11 +235,50 @@ describe('Atomic Types', () => {
 
     describe('xs:date', () => {
         it('should cast to date and reset time', () => {
-            const date = castAs('2024-01-15T10:30:00Z', 'date');
+            const date = castAs(castAs('2024-01-15T10:30:00', 'dateTime'), 'date');
             expect(date).toBeInstanceOf(Date);
+            expect(String(date)).toBe('2024-01-15');
             expect(date.getHours()).toBe(0);
             expect(date.getMinutes()).toBe(0);
             expect(date.getSeconds()).toBe(0);
+        });
+    });
+
+    describe('xs:date format', () => {
+        it.each([
+            ['2024-05-06', '2024-05-06'],
+            [' 2024-05-06 ', '2024-05-06'],
+            ['2024-02-29', '2024-02-29'],
+            ['2024-05-06Z', '2024-05-06Z'],
+            ['2024-05-06+00:00', '2024-05-06Z'],
+            ['2024-05-06-00:00', '2024-05-06Z'],
+            ['2024-05-06+05:30', '2024-05-06+05:30'],
+            ['2024-05-06-14:00', '2024-05-06-14:00'],
+            ['0044-03-15', '0044-03-15'],
+            ['-0044-03-15', '-0044-03-15'],
+            ['12024-05-06', '12024-05-06'],
+        ])('casts "%s" to %s', (value, expected) => {
+            expect(String(castAs(value, 'date'))).toBe(expected);
+        });
+
+        it.each([
+            '', '42', '2024', '2024-5-6', '05/06/2024', '2023-02-29', '2024-04-31', '2024-13-01', '2024-00-01',
+            '2024-01-00', '2024-05-06T10:00:00', '2024-05-06+15:00', '2024-05-06+14:30', '02024-05-06',
+        ])('rejects "%s"', (value) => {
+            expect(() => castAs(value, 'date')).toThrow('Invalid date');
+        });
+
+        it('is the start of the day in its time zone', () => {
+            expect(castAs('2024-05-06+05:30', 'date').toISOString()).toBe('2024-05-05T18:30:00.000Z');
+            expect(castAs('2024-05-06', 'date').getTime()).toBe(new Date(2024, 4, 6).getTime());
+        });
+
+        it('is not a dateTime', () => {
+            const date = castAs('2024-05-06', 'date');
+            expect(isInstanceOf(date, 'date')).toBe(true);
+            expect(isInstanceOf(date, 'dateTime')).toBe(false);
+            expect(isInstanceOf(new Date(), 'date')).toBe(false);
+            expect(isInstanceOf(castAs(date, 'dateTime'), 'dateTime')).toBe(true);
         });
     });
 

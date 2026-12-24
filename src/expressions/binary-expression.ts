@@ -1,4 +1,6 @@
 import { XPathContext } from '../context';
+import { typeMismatch } from '../errors';
+import { isXPathDate, parseXPathDate } from '../types';
 import { XPathExpression } from './expression';
 
 export class XPathBinaryExpression extends XPathExpression {
@@ -29,6 +31,14 @@ export class XPathBinaryExpression extends XPathExpression {
      * - Otherwise, convert both to numbers for numeric comparison, or strings for equality
      */
     private compare(left: any, right: any, operator: string): boolean {
+        const leftItems = Array.isArray(left) ? left : [left];
+        const rightItems = Array.isArray(right) ? right : [right];
+        if ([...leftItems, ...rightItems].some((item) => item instanceof Date)) {
+            return leftItems.some((leftItem) =>
+                rightItems.some((rightItem) => this.compareDates(leftItem, rightItem, operator))
+            );
+        }
+
         const leftIsNodeSet = Array.isArray(left);
         const rightIsNodeSet = Array.isArray(right);
 
@@ -49,6 +59,25 @@ export class XPathBinaryExpression extends XPathExpression {
 
         // Neither is a node-set
         return this.comparePrimitives(left, right, operator);
+    }
+
+    /**
+     * Compares two items when there are dates among the operands. Dates are compared
+     * by the instant they represent. Text compared with an xs:date is converted to one.
+     */
+    private compareDates(left: any, right: any, operator: string): boolean {
+        const toComparable = (item: any, other: any): any => {
+            if (item instanceof Date) return item.getTime();
+            const value = item !== null && typeof item === 'object' ? this.getStringValue(item) : item;
+            if (!(other instanceof Date)) return value;
+            if (typeof value !== 'string') {
+                throw typeMismatch('a date', typeof value, 'comparison');
+            }
+            return isXPathDate(other)
+                ? parseXPathDate(value).getTime()
+                : new Date(value).getTime();
+        };
+        return this.comparePrimitives(toComparable(left, right), toComparable(right, left), operator);
     }
 
     private compareNodeSets(left: any[], right: any[], operator: string): boolean {
