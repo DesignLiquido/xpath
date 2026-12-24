@@ -5,12 +5,16 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
+import { XPathDynamicError } from '../errors';
 import {
     XPathDateTime,
+    XPathDuration,
     createXPathDate,
     createXPathDateTime,
+    createXPathDuration,
     isXPathDate,
     isXPathDateTime,
+    parseDuration as parseXPathDuration,
     parseXPathDate,
     parseXPathDateTime,
     utcMidnight,
@@ -372,7 +376,14 @@ function getTargetOffset(timezone?: XPathResult, context?: XPathContext): number
     if (timezone === null || (Array.isArray(timezone) && timezone.length === 0)) {
         return undefined;
     }
-    return parseDurationToMinutes(toString(timezone));
+    const minutes = parseDurationToMinutes(toString(timezone));
+    if (Math.abs(minutes) > 14 * 60 || minutes % 1 !== 0) {
+        throw new XPathDynamicError(
+            'FODT0003',
+            `Invalid time zone: ${toString(timezone)}. It must be a number of minutes, from -PT14H to PT14H.`
+        );
+    }
+    return minutes;
 }
 
 // ============================================================================
@@ -444,47 +455,17 @@ function parseDateTime(text: string): Date | null {
     return isNaN(date.getTime()) ? null : date;
 }
 
-interface DurationComponents {
-    negative: boolean;
-    years: number;
-    months: number;
-    days: number;
-    hours: number;
-    minutes: number;
-    seconds: number;
-}
-
-function parseDuration(value: XPathResult): DurationComponents | null {
-    const str = toString(value);
-    if (!str) return null;
-
-    // Duration format: -?P(nY)?(nM)?(nD)?(T(nH)?(nM)?(nS)?)?
-    const match = str.match(
-        /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/
-    );
-    if (!match) return null;
-
-    return {
-        negative: match[1] === '-',
-        years: parseInt(match[2]) || 0,
-        months: parseInt(match[3]) || 0,
-        days: parseInt(match[4]) || 0,
-        hours: parseInt(match[5]) || 0,
-        minutes: parseInt(match[6]) || 0,
-        seconds: parseFloat(match[7]) || 0,
-    };
+/** The components as in the canonical form: PT36H has 1 day and 12 hours. If it is negative, so are they. */
+function parseDuration(value: XPathResult): XPathDuration | null {
+    try {
+        return parseXPathDuration(parseXPathDuration(toString(value)).toString());
+    } catch {
+        return null;
+    }
 }
 
 function parseDurationToMinutes(duration: string): number {
-    const match = duration.match(/^(-)?PT?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/);
-    if (!match) return 0;
-
-    const sign = match[1] === '-' ? -1 : 1;
-    const hours = parseInt(match[2]) || 0;
-    const minutes = parseInt(match[3]) || 0;
-    const seconds = parseFloat(match[4]) || 0;
-
-    return sign * (hours * 60 + minutes + seconds / 60);
+    return createXPathDuration(parseXPathDuration(duration), 'dayTimeDuration').order / 60;
 }
 
 function formatDateTime(dt: Date, timezoneOffset?: number): string {

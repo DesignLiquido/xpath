@@ -30,6 +30,7 @@ import * as JSONF from '../functions/json-functions';
 import * as QNAME from '../functions/qname-functions';
 import * as URI from '../functions/uri-functions';
 import * as NODE from '../functions/node-functions';
+import * as DATE from '../functions/datetime-functions';
 import { getStringValueFromNode } from './node-utils';
 
 /**
@@ -92,6 +93,24 @@ const castArgument = (arg: any, typeName: string): any => {
     }
     return castAs(atomizeItem(item), typeName);
 };
+
+/**
+ * Calls a function of one argument with the argument cast to a type, and casts the result if
+ * `resultType` is given. The empty sequence gives the empty sequence.
+ */
+const callWithType = (fn: (arg: any) => any, arg: any, typeName: string, resultType?: string): any => {
+    const value = castArgument(arg, typeName);
+    const result = Array.isArray(value) ? null : fn(value);
+    if (result === null) return [];
+    return resultType ? castAs(result, resultType) : result;
+};
+
+/** Calls one of the adjust-*-to-timezone functions. Without a time zone, they use the implicit one. */
+const adjustToTimezone = (fn: typeof DATE.adjustDateToTimezone, typeName: string) =>
+    (ctx: XPathContext, arg: any, ...timezone: any[]): any => {
+        const target = timezone.length === 0 ? undefined : castArgument(timezone[0], 'dayTimeDuration');
+        return callWithType((value) => fn(value, target, ctx), arg, typeName, typeName);
+    };
 
 /**
  * Built-in function registry for XPath 2.0+ functions and for XPath 3.0
@@ -405,6 +424,36 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'one-or-more': (_ctx, arg) => SEQ.oneOrMore(arg),
     'exactly-one': (_ctx, arg) => SEQ.exactlyOne(arg),
     unordered: (_ctx, arg) => SEQ.unordered(arg),
+
+    // XPath 2.0 Date/Time Functions
+    'current-dateTime': (ctx) => castAs(DATE.currentDateTime(ctx), 'dateTime'),
+    'current-date': (ctx) => castAs(DATE.currentDate(ctx), 'date'),
+    'current-time': (ctx) => castAs(DATE.currentTime(ctx), 'time'),
+    'implicit-timezone': (ctx) => castAs(DATE.implicitTimezone(ctx), 'dayTimeDuration'),
+    'year-from-dateTime': (_ctx, arg) => callWithType(DATE.yearFromDateTime, arg, 'dateTime'),
+    'month-from-dateTime': (_ctx, arg) => callWithType(DATE.monthFromDateTime, arg, 'dateTime'),
+    'day-from-dateTime': (_ctx, arg) => callWithType(DATE.dayFromDateTime, arg, 'dateTime'),
+    'hours-from-dateTime': (_ctx, arg) => callWithType(DATE.hoursFromDateTime, arg, 'dateTime'),
+    'minutes-from-dateTime': (_ctx, arg) => callWithType(DATE.minutesFromDateTime, arg, 'dateTime'),
+    'seconds-from-dateTime': (_ctx, arg) => callWithType(DATE.secondsFromDateTime, arg, 'dateTime'),
+    'timezone-from-dateTime': (_ctx, arg) => callWithType(DATE.timezoneFromDateTime, arg, 'dateTime', 'dayTimeDuration'),
+    'year-from-date': (_ctx, arg) => callWithType(DATE.yearFromDate, arg, 'date'),
+    'month-from-date': (_ctx, arg) => callWithType(DATE.monthFromDate, arg, 'date'),
+    'day-from-date': (_ctx, arg) => callWithType(DATE.dayFromDate, arg, 'date'),
+    'timezone-from-date': (_ctx, arg) => callWithType(DATE.timezoneFromDate, arg, 'date', 'dayTimeDuration'),
+    'hours-from-time': (_ctx, arg) => callWithType(DATE.hoursFromTime, arg, 'time'),
+    'minutes-from-time': (_ctx, arg) => callWithType(DATE.minutesFromTime, arg, 'time'),
+    'seconds-from-time': (_ctx, arg) => callWithType(DATE.secondsFromTime, arg, 'time'),
+    'timezone-from-time': (_ctx, arg) => callWithType(DATE.timezoneFromTime, arg, 'time', 'dayTimeDuration'),
+    'years-from-duration': (_ctx, arg) => callWithType(DATE.yearsFromDuration, arg, 'duration'),
+    'months-from-duration': (_ctx, arg) => callWithType(DATE.monthsFromDuration, arg, 'duration'),
+    'days-from-duration': (_ctx, arg) => callWithType(DATE.daysFromDuration, arg, 'duration'),
+    'hours-from-duration': (_ctx, arg) => callWithType(DATE.hoursFromDuration, arg, 'duration'),
+    'minutes-from-duration': (_ctx, arg) => callWithType(DATE.minutesFromDuration, arg, 'duration'),
+    'seconds-from-duration': (_ctx, arg) => callWithType(DATE.secondsFromDuration, arg, 'duration'),
+    'adjust-dateTime-to-timezone': adjustToTimezone(DATE.adjustDateTimeToTimezone, 'dateTime'),
+    'adjust-date-to-timezone': adjustToTimezone(DATE.adjustDateToTimezone, 'date'),
+    'adjust-time-to-timezone': adjustToTimezone(DATE.adjustTimeToTimezone, 'time'),
 };
 
 /**
@@ -577,6 +626,36 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     'one-or-more': [1, 1],
     'exactly-one': [1, 1],
     unordered: [1, 1],
+
+    // XPath 2.0 Date/Time Functions
+    'current-dateTime': [0, 0],
+    'current-date': [0, 0],
+    'current-time': [0, 0],
+    'implicit-timezone': [0, 0],
+    'year-from-dateTime': [1, 1],
+    'month-from-dateTime': [1, 1],
+    'day-from-dateTime': [1, 1],
+    'hours-from-dateTime': [1, 1],
+    'minutes-from-dateTime': [1, 1],
+    'seconds-from-dateTime': [1, 1],
+    'timezone-from-dateTime': [1, 1],
+    'year-from-date': [1, 1],
+    'month-from-date': [1, 1],
+    'day-from-date': [1, 1],
+    'timezone-from-date': [1, 1],
+    'hours-from-time': [1, 1],
+    'minutes-from-time': [1, 1],
+    'seconds-from-time': [1, 1],
+    'timezone-from-time': [1, 1],
+    'years-from-duration': [1, 1],
+    'months-from-duration': [1, 1],
+    'days-from-duration': [1, 1],
+    'hours-from-duration': [1, 1],
+    'minutes-from-duration': [1, 1],
+    'seconds-from-duration': [1, 1],
+    'adjust-dateTime-to-timezone': [1, 2],
+    'adjust-date-to-timezone': [1, 2],
+    'adjust-time-to-timezone': [1, 2],
 };
 
 /**

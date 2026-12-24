@@ -347,9 +347,14 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('negative duration extraction', () => {
-            // Negative durations don't preserve the negative sign in component extraction
-            const result = yearsFromDuration('-P1Y');
-            expect(result).toBe(1); // Component value is positive
+            expect(yearsFromDuration('-P1Y')).toBe(-1);
+            expect(monthsFromDuration('-P1Y')).toBe(0);
+            expect(secondsFromDuration('-PT1M5.5S')).toBe(-5.5);
+        });
+
+        it('uses the canonical form of the duration', () => {
+            expect([yearsFromDuration('P14M'), monthsFromDuration('P14M')]).toEqual([1, 2]);
+            expect([daysFromDuration('PT36H'), hoursFromDuration('PT36H')]).toEqual([1, 12]);
         });
     });
 
@@ -402,6 +407,13 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
             expect(adjustTimeToTimezone(castAs('14:30:45Z', 'time'), 'PT5H')).toBe('19:30:45+05:00');
         });
 
+        it('the timezone must be a number of minutes, up to 14 hours', () => {
+            expect(adjustTimeToTimezone('12:00:00Z', '-PT14H')).toBe('22:00:00-14:00');
+            for (const timezone of ['PT14H1M', '-P1D', 'PT30S']) {
+                expect(() => adjustTimeToTimezone('12:00:00Z', timezone)).toThrow('Invalid time zone');
+            }
+        });
+
         it('adjust-date-to-timezone() returns null for empty sequence', () => {
             const result = adjustDateToTimezone(null);
             expect(result).toBeNull();
@@ -436,7 +448,7 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
 
         it('negative duration handling', () => {
             const result = yearsFromDuration('-P2Y');
-            expect(result).toBe(2); // Component value is positive
+            expect(result).toBe(-2);
         });
 
         it('zero duration', () => {

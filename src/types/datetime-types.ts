@@ -40,16 +40,17 @@ export function parseDuration(value: string): XPathDuration {
     }
 
     const isNegative = !!match[1];
-    const sign = isNegative ? -1 : 1;
+    // Zero stays as it is: it must not become -0.
+    const signed = (value: number) => (isNegative && value ? -value : value || 0);
 
     return createXPathDuration({
         negative: isNegative,
-        years: sign * (parseInt(match[2]) || 0),
-        months: sign * (parseInt(match[3]) || 0),
-        days: sign * (parseInt(match[4]) || 0),
-        hours: sign * (parseInt(match[5]) || 0),
-        minutes: sign * (parseInt(match[6]) || 0),
-        seconds: sign * (parseFloat(match[7]) || 0),
+        years: signed(parseInt(match[2])),
+        months: signed(parseInt(match[3])),
+        days: signed(parseInt(match[4])),
+        hours: signed(parseInt(match[5])),
+        minutes: signed(parseInt(match[6])),
+        seconds: signed(parseFloat(match[7])),
     });
 }
 
