@@ -55,6 +55,18 @@ export interface XPathContext {
     node?: XPathNode;
 
     /**
+     * The context item, when `!` or a predicate goes through a sequence.
+     * If it is not a node, `node` is undefined.
+     */
+    contextItem?: any;
+
+    /**
+     * The nearest context node, when the context item is not a node.
+     * Used only to find the document for absolute paths.
+     */
+    outerNode?: XPathNode;
+
+    /**
      * The position of the context node within the current node set (1-based).
      * Used by position() function and numeric predicates.
      */
@@ -238,4 +250,31 @@ export function createPredicateContext(
         position,
         size,
     };
+}
+
+/**
+ * Creates the context to evaluate an expression for one item of a sequence.
+ */
+export function createItemContext(
+    context: XPathContext,
+    item: any,
+    position: number,
+    size: number
+): XPathContext {
+    const isNode = item !== null && typeof item === 'object' && 'nodeType' in item;
+    return {
+        ...context,
+        node: isNode ? item : undefined,
+        outerNode: isNode ? undefined : context.node ?? context.outerNode,
+        contextItem: item,
+        position,
+        size,
+    };
+}
+
+/**
+ * Whether the context item is something other than a node, such as a number or a map.
+ */
+export function hasNonNodeContextItem(context: XPathContext): boolean {
+    return !context.node && context.contextItem !== undefined;
 }

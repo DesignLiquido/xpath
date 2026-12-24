@@ -1,4 +1,4 @@
-import { XPathContext, XPathResult } from '../context';
+import { XPathContext, XPathResult, hasNonNodeContextItem } from '../context';
 import { XPathNode } from '../node';
 import { XPathExpression } from './expression';
 import { JsonToXmlConverter, JsonToXmlOptions } from './json-to-xml-converter';
@@ -837,7 +837,9 @@ export class XPathFunctionCall extends XPathExpression {
         const toNumberFromString = (text: string): number => this.parseXPathNumber(text, context);
 
         if (args.length === 0) {
-            return toNumberFromString(this.stringValue([], context));
+            return hasNonNodeContextItem(context)
+                ? this.toNumber([context.contextItem], context)
+                : toNumberFromString(this.stringValue([], context));
         }
         const value = args[0];
 
@@ -864,7 +866,7 @@ export class XPathFunctionCall extends XPathExpression {
 
     private stringValue(args: XPathResult[], context: XPathContext): string {
         if (args.length === 0) {
-            return this.getNodeStringValue(context.node);
+            return this.getNodeStringValue(context.node ?? context.contextItem);
         }
         const value = args[0];
         if (Array.isArray(value) && value.length > 0) {
@@ -903,7 +905,7 @@ export class XPathFunctionCall extends XPathExpression {
      * - Other nodes: Their text content
      */
     private getNodeStringValue(node: any): string {
-        if (!node) {
+        if (node === null || node === undefined) {
             return '';
         }
 
@@ -1032,6 +1034,9 @@ export class XPathFunctionCall extends XPathExpression {
         if (args.length > 0 && Array.isArray(args[0]) && args[0].length > 0) {
             return args[0][0];
         }
+        if (args.length === 0 && hasNonNodeContextItem(context)) {
+            throw typeMismatch('a node', typeof context.contextItem, `${this.name}()`);
+        }
         return context.node;
     }
 
@@ -1052,6 +1057,9 @@ export class XPathFunctionCall extends XPathExpression {
         // its nearest ancestor that has one. Subcodes match ("en" matches "en-US").
         const targetLang = this.convertToString(args[0]).toLowerCase();
         const nodeArg = args[1];
+        if (args.length < 2 && hasNonNodeContextItem(context)) {
+            throw typeMismatch('a node', typeof context.contextItem, 'lang()');
+        }
         let node: any = Array.isArray(nodeArg) ? nodeArg[0] : nodeArg ?? context.node;
         while (node) {
             const lang = this.getXmlLang(node);

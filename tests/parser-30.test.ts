@@ -225,6 +225,37 @@ describe('XPath 3.0 Parser', () => {
         });
     });
 
+    describe('Context item that is not a node', () => {
+        const child = { nodeType: 1, nodeName: 'i', textContent: '7', childNodes: [] };
+        const node: any = { nodeType: 1, nodeName: 'r', textContent: '7', childNodes: [child] };
+        const evaluate = (expression: string) =>
+            new XPath30Parser().parse(new XPathLexer('3.0').scan(expression)).evaluate({ node });
+
+        it.each([
+            ['(1, 2) ! (. * 2)', [2, 4]],
+            ['(0, 1) ! string(.)', ['0', '1']],
+            ["('a', 'bcd') ! string-length()", [1, 3]],
+            ['(1, 2) ! number()', [1, 2]],
+            ['(1, 2) ! self::node()[. > 1]', [2]],
+            ['(1 to 5)[. > 3]', [4, 5]],
+            ["('a', '', 'b')[.]", ['a', 'b']],
+            ['(1, 2) ! (3, 4)[. > 3]', [4, 4]],
+            ['(1, 2) ! name(/i)', ['i', 'i']],
+        ])('%s uses the item, not the context node', (expression, expected) => {
+            expect(evaluate(expression)).toEqual(expected);
+        });
+
+        it.each([
+            ['(1, 2) ! i', 'XPTY0020'],
+            ['(1, 2) ! ./i', 'XPTY0020'],
+            ['(1, 2) ! name()', 'XPTY0004'],
+            ["(1, 2) ! lang('en')", 'XPTY0004'],
+            ['(1, 2) ! generate-id()', 'XPTY0004'],
+        ])('%s is an error', (expression, code) => {
+            expect(() => evaluate(expression)).toThrow(code);
+        });
+    });
+
     describe('Arrow Operator (=>)', () => {
         it('should apply function with left expression as first argument', () => {
             const lexer = new XPathLexer('3.0');

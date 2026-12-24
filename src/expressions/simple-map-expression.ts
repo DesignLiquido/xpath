@@ -14,7 +14,7 @@
  * Reference: https://www.w3.org/TR/xpath-30/#id-map-operator
  */
 
-import { XPathContext, XPathResult } from '../context';
+import { XPathContext, XPathResult, createItemContext } from '../context';
 import { XPathExpression } from './expression';
 
 /**
@@ -51,26 +51,7 @@ export class XPathSimpleMapExpression extends XPathExpression {
 
         // For each item in the sequence, evaluate right expression with that item as context
         for (let i = 0; i < size; i++) {
-            const item = sequence[i];
-
-            // Create context with item as context node/item
-            const itemContext: XPathContext = {
-                ...context,
-                position: i + 1,
-                size,
-            };
-
-            // If item is a node, set it as context node
-            if (this.isNode(item)) {
-                itemContext.node = item;
-            }
-
-            // For non-node items, we need to make the item available
-            // In XPath 3.0, the context item can be an atomic value
-            // We store it in a special way that expressions can access
-            (itemContext as any).contextItem = item;
-
-            const rightValue = this.right.evaluate(itemContext);
+            const rightValue = this.right.evaluate(createItemContext(context, sequence[i], i + 1, size));
             this.appendResults(results, rightValue);
         }
 
@@ -88,13 +69,6 @@ export class XPathSimpleMapExpression extends XPathExpression {
             return value;
         }
         return [value];
-    }
-
-    /**
-     * Check if a value is a DOM node.
-     */
-    private isNode(value: any): boolean {
-        return value && typeof value === 'object' && 'nodeType' in value;
     }
 
     /**
