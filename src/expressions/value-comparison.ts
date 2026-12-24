@@ -19,7 +19,7 @@
 import { XPathExpression } from './expression';
 import { XPathContext, XPathResult } from '../context';
 import { typeMismatch } from '../errors';
-import { isXPathTime } from '../types';
+import { isAtomicObject, isXPathTime } from '../types';
 import { getStringValueFromNode } from './node-utils';
 
 export type ValueComparisonOperator = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge';
@@ -96,7 +96,7 @@ export class ValueComparisonExpression extends XPathExpression {
      */
     private compare(left: any, right: any, operator: ValueComparisonOperator): boolean {
         // Perform type promotion and conversion
-        const [promotedLeft, promotedRight] = this.promoteTypes(left, right);
+        const [promotedLeft, promotedRight] = this.promoteTypes(left, right, operator);
 
         // Compare based on operator
         switch (operator) {
@@ -126,7 +126,7 @@ export class ValueComparisonExpression extends XPathExpression {
     /**
      * Promote types to common type for comparison
      */
-    private promoteTypes(left: any, right: any): [any, any] {
+    private promoteTypes(left: any, right: any, operator: ValueComparisonOperator): [any, any] {
         // xs:date and xs:dateTime values are compared by the instant they represent
         if (left instanceof Date && right instanceof Date) {
             return [left.getTime(), right.getTime()];
@@ -136,8 +136,16 @@ export class ValueComparisonExpression extends XPathExpression {
             return [left.getTime(), right.getTime()];
         }
 
+        // xs:duration, xs:QName and the gregorian types can be equal, but have no order
+        if (isAtomicObject(left) && isAtomicObject(right) && left.atomicType === right.atomicType) {
+            if (operator !== 'eq' && operator !== 'ne') {
+                throw typeMismatch('values with an order', `xs:${left.atomicType}`, 'value comparison');
+            }
+            return [left.comparisonKey, right.comparisonKey];
+        }
+
         // A date or time is not comparable with other types. The remaining objects
-        // (durations, maps, etc.) have no comparison here: an error is better than a wrong result.
+        // (maps, functions, etc.) have no comparison here: an error is better than a wrong result.
         for (const value of [left, right]) {
             if (typeof value === 'object' || typeof value === 'function') {
                 throw typeMismatch(
@@ -184,6 +192,7 @@ export class ValueComparisonExpression extends XPathExpression {
     }
 
     private describeType(value: any): string {
+        if (isAtomicObject(value)) return value.atomicType;
         if (isXPathTime(value)) return 'time';
         return value instanceof Date ? 'date' : typeof value;
     }

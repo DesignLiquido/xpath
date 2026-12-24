@@ -1,6 +1,6 @@
 import { XPathContext, XPathResult } from '../context';
 import { invalidCastArgument, typeMismatch } from '../errors';
-import { AtomicType } from '../types';
+import { AtomicType, resolveQNamePrefix } from '../types';
 import { XPathExpression } from './expression';
 import { getStringValueFromNode } from './node-utils';
 
@@ -42,7 +42,7 @@ export class XPathCastExpression extends XPathExpression {
 
         const atomicValue = getStringValueFromNode(items[0]) ?? items[0];
         try {
-            return this.type.cast(atomicValue);
+            return resolveQNamePrefix(this.type.cast(atomicValue), context.namespaces);
         } catch {
             throw invalidCastArgument(atomicValue, `xs:${this.type.name}`);
         }

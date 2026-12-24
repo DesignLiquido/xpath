@@ -241,3 +241,21 @@ describe('XPath 2.0 QName Functions', () => {
         });
     });
 });
+
+describe('Functions on xs:QName values', () => {
+    const context: any = { namespaces: { p: 'urn:p' } };
+    const call = (name: string, ...args: any[]) => getBuiltInFunction(name)!(context, ...args);
+
+    it('read the prefix, name and namespace', () => {
+        const name = call('xs:QName', 'p:a');
+        expect(call('prefix-from-QName', name)).toBe('p');
+        expect(call('local-name-from-QName', name)).toBe('a');
+        expect(call('namespace-uri-from-QName', name)).toBe('urn:p');
+    });
+
+    it('work with a prefix that is not known', () => {
+        const name = call('xs:QName', 'z:a');
+        expect(call('local-name-from-QName', name)).toBe('a');
+        expect(call('namespace-uri-from-QName', name)).toBeNull();
+    });
+});

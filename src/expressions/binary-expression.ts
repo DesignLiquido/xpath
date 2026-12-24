@@ -1,6 +1,6 @@
 import { XPathContext } from '../context';
 import { typeMismatch } from '../errors';
-import { isXPathDate, isXPathTime, parseTime, parseXPathDate, parseXPathDateTime } from '../types';
+import { getAtomicType, isAtomicObject, isXPathDate, isXPathTime, parseTime, parseXPathDate, parseXPathDateTime } from '../types';
 import type { XPathTime } from '../types';
 import { XPathExpression } from './expression';
 
@@ -38,6 +38,11 @@ export class XPathBinaryExpression extends XPathExpression {
     private compare(left: any, right: any, operator: string): boolean {
         const leftItems = Array.isArray(left) ? left : [left];
         const rightItems = Array.isArray(right) ? right : [right];
+        if ([...leftItems, ...rightItems].some(isAtomicObject)) {
+            return leftItems.some((leftItem) =>
+                rightItems.some((rightItem) => this.compareAtomicObjects(leftItem, rightItem, operator))
+            );
+        }
         if ([...leftItems, ...rightItems].some(isDateOrTime)) {
             return leftItems.some((leftItem) =>
                 rightItems.some((rightItem) => this.compareDates(leftItem, rightItem, operator))
@@ -89,6 +94,27 @@ export class XPathBinaryExpression extends XPathExpression {
                 : parseXPathDateTime(value).getTime();
         };
         return this.comparePrimitives(toComparable(left, right), toComparable(right, left), operator);
+    }
+
+    /**
+     * Compares two items when there are values of xs:duration, xs:QName or the gregorian
+     * types among the operands. They can be equal, but have no order. Text is converted to
+     * the type of the other item, except to xs:QName, for which it has no namespace.
+     */
+    private compareAtomicObjects(left: any, right: any, operator: string): boolean {
+        const type = (isAtomicObject(left) ? left : right).atomicType;
+        const toKey = (item: any): string => {
+            if (isAtomicObject(item) && item.atomicType === type) return item.comparisonKey;
+            const value = item?.nodeType !== undefined ? this.getStringValue(item) : item;
+            if (typeof value !== 'string' || type === 'QName') {
+                throw typeMismatch(`xs:${type}`, isAtomicObject(item) ? `xs:${item.atomicType}` : typeof value, 'comparison');
+            }
+            return getAtomicType(type)!.cast(value).comparisonKey;
+        };
+        if (operator !== '=' && operator !== '!=') {
+            throw typeMismatch('values with an order', `xs:${type}`, 'comparison');
+        }
+        return this.comparePrimitives(toKey(left), toKey(right), operator);
     }
 
     private compareNodeSets(left: any[], right: any[], operator: string): boolean {

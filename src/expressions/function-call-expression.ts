@@ -2,7 +2,7 @@ import { XPathContext, XPathResult, hasNonNodeContextItem } from '../context';
 import { XPathNode } from '../node';
 import { XPathExpression } from './expression';
 import { JsonToXmlConverter, JsonToXmlOptions } from './json-to-xml-converter';
-import { AtomicType, castAs, getAtomicType } from '../types';
+import { AtomicType, castAs, getAtomicType, resolveQNamePrefix } from '../types';
 import {
     functionSignatureMismatch,
     unresolvedNameReference,
@@ -336,7 +336,7 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'xs:date': (_ctx, arg) => castArgument(arg, 'date'),
     'xs:time': (_ctx, arg) => castArgument(arg, 'time'),
     'xs:anyURI': (_ctx, arg) => castArgument(arg, 'anyURI'),
-    'xs:QName': (_ctx, arg) => castArgument(arg, 'QName'),
+    'xs:QName': (ctx, arg) => resolveQNamePrefix(castArgument(arg, 'QName'), ctx?.namespaces),
     'xs:untypedAtomic': (_ctx, arg) => castArgument(arg, 'untypedAtomic'),
     // Gregorian types
     'xs:gYearMonth': (_ctx, arg) => castArgument(arg, 'gYearMonth'),
@@ -612,14 +612,14 @@ export class XPathFunctionCall extends XPathExpression {
                         `constructor function ${this.name}`
                     );
                 }
-                return this.castConstructorValue(constructorType, raw[0]);
+                return this.castConstructorValue(constructorType, raw[0], context);
             }
 
             if (raw === undefined || raw === null) {
                 return [];
             }
 
-            return this.castConstructorValue(constructorType, raw);
+            return this.castConstructorValue(constructorType, raw, context);
         }
 
         // Built-in XPath 1.0 functions
@@ -797,11 +797,11 @@ export class XPathFunctionCall extends XPathExpression {
         return getAtomicType(localName);
     }
 
-    private castConstructorValue(constructorType: AtomicType, value: unknown): XPathResult {
+    private castConstructorValue(constructorType: AtomicType, value: unknown, context: XPathContext): XPathResult {
         // A node is converted from its string value.
         const atomicValue = atomizeItem(value);
         try {
-            return constructorType.cast(atomicValue);
+            return resolveQNamePrefix(constructorType.cast(atomicValue), context.namespaces);
         } catch (err) {
             throw invalidCastArgument(atomicValue, this.name);
         }

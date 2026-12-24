@@ -244,6 +244,64 @@ describe('Atomic Types', () => {
         });
     });
 
+    describe('Durations, names and gregorian values as strings', () => {
+        it.each([
+            ['duration', 'P1Y2M3DT4H5M6.50S', 'P1Y2M3DT4H5M6.5S'],
+            ['duration', 'P13M', 'P1Y1M'],
+            ['duration', 'PT36H', 'P1DT12H'],
+            ['duration', 'PT60S', 'PT1M'],
+            ['duration', 'PT0.5S', 'PT0.5S'],
+            ['duration', '-P1DT1S', '-P1DT1S'],
+            ['duration', '-P0D', 'PT0S'],
+            ['QName', 'element', 'element'],
+            ['QName', ' ex:élément ', 'ex:élément'],
+            ['gYear', '2024', '2024'],
+            ['gYear', '-0044Z', '-0044Z'],
+            ['gYear', '12024', '12024'],
+            ['gYearMonth', '2024-05+02:00', '2024-05+02:00'],
+            ['gMonthDay', '--02-29', '--02-29'],
+            ['gMonth', '--05-03:00', '--05-03:00'],
+            ['gDay', '---31', '---31'],
+        ])('writes the %s "%s" as %s', (type, value, expected) => {
+            expect(String(castAs(value, type))).toBe(expected);
+        });
+
+        it.each([
+            ['duration', 'P1DT'], ['duration', ''], ['QName', ''], ['QName', 'a b'], ['QName', '1a'], ['QName', 'a:b:c'],
+            ['QName', ':a'], ['gYear', '24'], ['gYear', '02024'], ['gMonthDay', '--02-30'], ['gMonthDay', '--04-31'],
+            ['gDay', '---06+15:00'],
+        ])('rejects the %s "%s"', (type, value) => {
+            expect(() => castAs(value, type)).toThrow();
+        });
+
+        it.each([
+            ['gYear', '2024+02:00'],
+            ['gYearMonth', '2024-05+02:00'],
+            ['gMonthDay', '--05-06+02:00'],
+            ['gMonth', '--05+02:00'],
+            ['gDay', '---06+02:00'],
+        ])('casts a date and a dateTime to %s', (type, expected) => {
+            expect(String(castAs(castAs('2024-05-06+02:00', 'date'), type))).toBe(expected);
+            expect(String(castAs(castAs('2024-05-06T23:00:00+02:00', 'dateTime'), type))).toBe(expected);
+        });
+
+        it('tells the types apart', () => {
+            const types = ['date', 'dateTime', 'time', 'duration', 'gYear', 'gYearMonth', 'gMonth', 'gMonthDay', 'gDay', 'QName'];
+            const values = [
+                '2024-05-06', '2024-05-06T10:00:00', '10:00:00', 'P1D', '2024', '2024-05', '--05', '--05-06', '---06', 'a',
+            ];
+            values.forEach((value, i) => {
+                const typed = castAs(value, types[i]);
+                expect(types.filter((type) => isInstanceOf(typed, type))).toEqual([types[i]]);
+            });
+        });
+
+        it('takes plain objects', () => {
+            expect(String(castAs({ year: 2024, month: 5 }, 'gYearMonth'))).toBe('2024-05');
+            expect(String(castAs({ years: 1, months: 2, days: 0, hours: 0, minutes: 0, seconds: 0 }, 'duration'))).toBe('P1Y2M');
+        });
+    });
+
     describe('xs:dateTime format', () => {
         it.each([
             ['2024-05-06T10:00:00', '2024-05-06T10:00:00'],

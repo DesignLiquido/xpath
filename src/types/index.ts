@@ -119,13 +119,14 @@ export {
     createXPathDate,
     createXPathDateTime,
     createXPathTime,
+    createXPathDuration,
     isXPathDate,
     isXPathDateTime,
     isXPathTime,
     parseXPathDate,
     parseXPathDateTime,
 } from './datetime-types';
-export type { XPathDate, XPathDateTime, XPathTime } from './datetime-types';
+export type { XPathDate, XPathDateTime, XPathDuration, XPathTime } from './datetime-types';
 export {
     GYearMonthTypeImpl,
     GYearTypeImpl,
@@ -134,7 +135,11 @@ export {
     GMonthTypeImpl,
 } from './gregorian-types';
 export { HexBinaryTypeImpl, Base64BinaryTypeImpl } from './binary-types';
-export { AnyURITypeImpl, QNameTypeImpl } from './uri-qname-types';
+export { AnyURITypeImpl, QNameTypeImpl, createXPathQName, isXPathQName, resolveQNamePrefix } from './uri-qname-types';
+export type { XPathQName } from './uri-qname-types';
+export { isAtomicObject } from './atomic-object';
+export type { XPathAtomicObject } from './atomic-object';
+export type { XPathGregorian } from './gregorian-types';
 export { IntegerDerivedTypeImpl } from './integer-derived-types';
 
 // XPath 3.0 Function Type System

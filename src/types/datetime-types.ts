@@ -2,22 +2,27 @@
  * Date and time types: duration, dateTime, date, time
  */
 
+import { XPathAtomicObject, addProperties, createAtomicObject, isAtomicObject } from './atomic-object';
 import { AtomicType, AtomicTypeImpl, XS_NAMESPACE } from './base';
+
+/** A value of type xs:duration. If it is negative, so are its components. */
+export interface XPathDuration extends XPathAtomicObject {
+    readonly negative: boolean;
+    readonly years: number;
+    readonly months: number;
+    readonly days: number;
+    readonly hours: number;
+    readonly minutes: number;
+    /** With decimals, if there are any. */
+    readonly seconds: number;
+}
 
 /**
  * Parse ISO 8601 duration format
  * Format: [-]P[nY][nM][nD][T[nH][nM][nS]]
  */
-export function parseDuration(value: string): {
-    negative: boolean;
-    years: number;
-    months: number;
-    days: number;
-    hours: number;
-    minutes: number;
-    seconds: number;
-} {
-    const match = value.match(
+export function parseDuration(value: string): XPathDuration {
+    const match = value.trim().match(
         /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/
     );
 
@@ -27,14 +32,14 @@ export function parseDuration(value: string): {
 
     // Check that at least one component is present
     const hasComponents = match.slice(2).some((component) => component !== undefined);
-    if (!hasComponents) {
+    if (!hasComponents || value.trim().endsWith('T')) {
         throw new Error(`Invalid duration format: "${value}"`);
     }
 
     const isNegative = !!match[1];
     const sign = isNegative ? -1 : 1;
 
-    return {
+    return createXPathDuration({
         negative: isNegative,
         years: sign * (parseInt(match[2]) || 0),
         months: sign * (parseInt(match[3]) || 0),
@@ -42,7 +47,58 @@ export function parseDuration(value: string): {
         hours: sign * (parseInt(match[5]) || 0),
         minutes: sign * (parseInt(match[6]) || 0),
         seconds: sign * (parseFloat(match[7]) || 0),
-    };
+    });
+}
+
+interface DurationComponents {
+    negative?: boolean;
+    years?: number;
+    months?: number;
+    days?: number;
+    hours?: number;
+    minutes?: number;
+    seconds?: number;
+}
+
+/**
+ * As a string, a duration is in its canonical form: P13M is P1Y1M, and PT36H is P1DT12H.
+ */
+export function createXPathDuration(components: DurationComponents): XPathDuration {
+    const { years = 0, months = 0, days = 0, hours = 0, minutes = 0, seconds = 0 } = components;
+    const totalMonths = years * 12 + months;
+    const totalSeconds = Number((((days * 24 + hours) * 60 + minutes) * 60 + seconds).toFixed(9));
+    const text = formatDuration(totalMonths, totalSeconds);
+    return createAtomicObject(
+        'duration',
+        { negative: text[0] === '-', years, months, days, hours, minutes, seconds },
+        text,
+        text
+    );
+}
+
+function formatDuration(totalMonths: number, totalSeconds: number): string {
+    const part = (value: number, unit: string) => (value ? `${value}${unit}` : '');
+    const months = Math.abs(totalMonths);
+    const seconds = Math.abs(totalSeconds);
+    const wholeSeconds = Math.floor(seconds);
+
+    const decimals = formatDecimals(seconds);
+    const secondsPart = wholeSeconds % 60 || decimals ? `${wholeSeconds % 60}${decimals}S` : '';
+    const date =
+        part(Math.floor(months / 12), 'Y') + part(months % 12, 'M') + part(Math.floor(wholeSeconds / 86400), 'D');
+    const time =
+        part(Math.floor(wholeSeconds / 3600) % 24, 'H') + part(Math.floor(wholeSeconds / 60) % 60, 'M') + secondsPart;
+
+    if (!date && !time) {
+        return 'PT0S';
+    }
+    return `${totalMonths < 0 || totalSeconds < 0 ? '-' : ''}P${date}${time ? `T${time}` : ''}`;
+}
+
+/** The decimals of a number with their point, or nothing if it has none. */
+function formatDecimals(value: number): string {
+    const [, decimals] = value.toFixed(9).replace(/\.?0+$/, '').split('.');
+    return decimals ? `.${decimals}` : '';
 }
 
 /**
@@ -190,7 +246,7 @@ export function createXPathDateTime(
 }
 
 /** Without a time zone, the date and time are local. */
-function createInstant(
+export function createInstant(
     year: number,
     month: number,
     day: number,
@@ -210,14 +266,7 @@ function createInstant(
     return new Date(utcMidnight(year, month, day).getTime() + minutes * 60000 + milliseconds);
 }
 
-function addProperties<T>(target: T, properties: Record<string, any>): T {
-    for (const [name, value] of Object.entries(properties)) {
-        Object.defineProperty(target, name, { value });
-    }
-    return target;
-}
-
-function pad(value: number, length = 2): string {
+export function pad(value: number, length = 2): string {
     return String(Math.abs(value)).padStart(length, '0');
 }
 
@@ -226,11 +275,10 @@ function formatDay(year: number, month: number, day: number): string {
 }
 
 function formatTime(hour: number, minute: number, second: number): string {
-    const [, decimals] = second.toFixed(9).replace(/\.?0+$/, '').split('.');
-    return `${pad(hour)}:${pad(minute)}:${pad(Math.floor(second))}${decimals ? `.${decimals}` : ''}`;
+    return `${pad(hour)}:${pad(minute)}:${pad(Math.floor(second))}${formatDecimals(second)}`;
 }
 
-function formatTimezone(timezoneOffset?: number): string {
+export function formatTimezone(timezoneOffset?: number): string {
     if (timezoneOffset === undefined) {
         return '';
     }
@@ -242,14 +290,14 @@ function formatTimezone(timezoneOffset?: number): string {
 }
 
 const DAY_PATTERN = '(-?(?:[1-9]\\d{3,}|0\\d{3}))-(\\d{2})-(\\d{2})';
-const TIMEZONE_PATTERN = '(Z|[+-](?:(?:0\\d|1[0-3]):[0-5]\\d|14:00))?';
+export const TIMEZONE_PATTERN = '(Z|[+-](?:(?:0\\d|1[0-3]):[0-5]\\d|14:00))?';
 const TIME_PATTERN = '(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d+)?';
 const DATE_REGEX = new RegExp(`^${DAY_PATTERN}${TIMEZONE_PATTERN}$`);
 const DATE_TIME_REGEX = new RegExp(`^${DAY_PATTERN}T${TIME_PATTERN}${TIMEZONE_PATTERN}$`);
 const TIME_REGEX = new RegExp(`^${TIME_PATTERN}${TIMEZONE_PATTERN}$`);
 
 /** Whether the day exists. If not, as in February 30, `Date` moves it to another month. */
-function isCalendarDay(year: number, month: number, day: number): boolean {
+export function isCalendarDay(year: number, month: number, day: number): boolean {
     const date = utcMidnight(year, month, day);
     return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
@@ -271,7 +319,7 @@ function parseClock(
     return { hour, minute, second };
 }
 
-function parseTimezone(timezone?: string): number | undefined {
+export function parseTimezone(timezone?: string): number | undefined {
     if (!timezone) {
         return undefined;
     }
@@ -330,14 +378,12 @@ export class DurationTypeImpl extends AtomicTypeImpl {
     }
 
     validate(value: any): boolean {
-        if (typeof value === 'object' && value !== null && 'years' in value) {
-            return true;
-        }
-        return false;
+        return typeof value === 'object' && value !== null && 'years' in value;
     }
 
     cast(value: any): any {
-        if (this.validate(value)) return value;
+        if (isAtomicObject(value) && value.atomicType === 'duration') return value;
+        if (this.validate(value)) return createXPathDuration(value);
         if (typeof value === 'string') {
             return parseDuration(value);
         }

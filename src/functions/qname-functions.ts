@@ -7,6 +7,7 @@
 import { NodeType } from '../constants';
 import { XPathResult } from '../context';
 import { XPathNode } from '../node';
+import { isXPathQName } from '../types/uri-qname-types';
 
 /**
  * fn:QName($paramURI as xs:string?, $paramQName as xs:string) as xs:QName
@@ -241,6 +242,9 @@ function toString(value: XPathResult): string {
     if (Array.isArray(value)) {
         if (value.length === 0) return '';
         value = value[0];
+    }
+    if (isXPathQName(value)) {
+        return value.namespaceURI ? `{${value.namespaceURI}}${value}` : String(value);
     }
     if (typeof value === 'object' && value !== null && 'textContent' in value) {
         return (value as { textContent?: string }).textContent ?? '';
