@@ -103,6 +103,59 @@ export function calculateWithDates(
     throw typeMismatch('operands that go together', `${describe(left)} and ${describe(right)}`, operator);
 }
 
+/**
+ * Calculates fn:sum, fn:avg, fn:min or fn:max for dates, times and durations.
+ * @returns The result, or undefined if none of the items is of these types.
+ */
+export function aggregateDates(name: 'sum' | 'avg' | 'min' | 'max', items: any[]): any {
+    if (!items.some(isNonNumericValue)) {
+        return undefined;
+    }
+
+    const values = items.map(toXPathDateTime);
+    const type = describe(values[0]);
+    const areDurations = values.every(isOrderedDuration);
+    const other = values.find((value) => describe(value) !== type);
+    if (other !== undefined) {
+        throw invalidAggregate(name, `${type} and ${describe(other)}`);
+    }
+
+    if (name === 'sum' || name === 'avg') {
+        if (!areDurations) {
+            throw invalidAggregate(name, type);
+        }
+        const total = values.reduce((sum, value) => sum + value.order, 0);
+        return createDuration(values[0], name === 'sum' ? total : total / values.length);
+    }
+
+    if (!areDurations && !values.every(isPoint)) {
+        throw invalidAggregate(name, type);
+    }
+    const getOrder = (value: any): number => (isOrderedDuration(value) ? value.order : value.getTime());
+    return values.reduce((best, value) => {
+        const difference = getOrder(value) - getOrder(best);
+        return (name === 'max' ? difference > 0 : difference < 0) ? value : best;
+    });
+}
+
+function invalidAggregate(name: string, types: string): XPathDynamicError {
+    return new XPathDynamicError('FORG0006', `Invalid argument type: ${name}() of ${types}`);
+}
+
+/**
+ * Gives something that is equal (`===`) for equal atomic values. Dates, times, durations
+ * and names are objects, which are never equal to one another.
+ */
+export function getDistinctKey(value: any): any {
+    if (!isNonNumericValue(value)) {
+        return value;
+    }
+    // The first character keeps the key apart from any text.
+    return isAtomicObject(value)
+        ? `\0${value.primitiveType} ${value.comparisonKey}`
+        : `\0${describe(value)} ${value.getTime()}`;
+}
+
 /** A JavaScript date is taken as an xs:dateTime in local time. */
 function toXPathDateTime(value: any): any {
     if (!(value instanceof Date) || isXPathDate(value) || isXPathDateTime(value)) {

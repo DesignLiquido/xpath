@@ -5,6 +5,7 @@
  */
 
 import { XPathResult } from '../context';
+import { aggregateDates } from '../types';
 
 /**
  * fn:abs($arg as numeric?) as numeric?
@@ -75,11 +76,14 @@ function bankersRound(num: number): number {
  * fn:avg($arg as xs:anyAtomicType*) as xs:anyAtomicType?
  * Returns the average of the values in the input sequence.
  */
-export function avg(arg: XPathResult): number | null {
+export function avg(arg: XPathResult): any {
     if (arg === null || arg === undefined) return null;
 
     const values = Array.isArray(arg) ? arg : [arg];
     if (values.length === 0) return null;
+
+    const dateResult = aggregateDates('avg', values);
+    if (dateResult !== undefined) return dateResult;
 
     let sum = 0;
     let count = 0;
@@ -99,11 +103,18 @@ export function avg(arg: XPathResult): number | null {
  * fn:min($arg as xs:anyAtomicType*, $collation as xs:string) as xs:anyAtomicType?
  * Returns the minimum value from the input sequence.
  */
-export function min(arg: XPathResult, collation?: XPathResult): number | string | null {
+export function min(arg: XPathResult, collation?: XPathResult): any {
     if (arg === null || arg === undefined) return null;
 
     const values = Array.isArray(arg) ? arg : [arg];
     if (values.length === 0) return null;
+
+    const dateResult = aggregateDates('min', values);
+    if (dateResult !== undefined) return dateResult;
+
+    if (values.every((value) => typeof value === 'boolean')) {
+        return values.every(Boolean);
+    }
 
     // Determine comparison mode: numeric if all items can be converted to numbers
     const allNumeric = values.every((v) => !isNaN(toNumber(v)));
@@ -116,6 +127,8 @@ export function min(arg: XPathResult, collation?: XPathResult): number | string 
             if (num < minVal) minVal = num;
         }
         return minVal === Infinity ? null : minVal;
+    } else if (values.some((value) => typeof value === 'number')) {
+        return NaN;
     } else {
         // String comparison
         let minStr: string | null = null;
@@ -135,11 +148,18 @@ export function min(arg: XPathResult, collation?: XPathResult): number | string 
  * fn:max($arg as xs:anyAtomicType*, $collation as xs:string) as xs:anyAtomicType?
  * Returns the maximum value from the input sequence.
  */
-export function max(arg: XPathResult, collation?: XPathResult): number | string | null {
+export function max(arg: XPathResult, collation?: XPathResult): any {
     if (arg === null || arg === undefined) return null;
 
     const values = Array.isArray(arg) ? arg : [arg];
     if (values.length === 0) return null;
+
+    const dateResult = aggregateDates('max', values);
+    if (dateResult !== undefined) return dateResult;
+
+    if (values.every((value) => typeof value === 'boolean')) {
+        return values.some(Boolean);
+    }
 
     // Determine comparison mode: numeric if all items can be converted to numbers
     const allNumeric = values.every((v) => !isNaN(toNumber(v)));
@@ -152,6 +172,8 @@ export function max(arg: XPathResult, collation?: XPathResult): number | string 
             if (num > maxVal) maxVal = num;
         }
         return maxVal === -Infinity ? null : maxVal;
+    } else if (values.some((value) => typeof value === 'number')) {
+        return NaN;
     } else {
         // String comparison
         let maxStr: string | null = null;

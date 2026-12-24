@@ -2,7 +2,14 @@ import { XPathContext, XPathResult, hasNonNodeContextItem } from '../context';
 import { XPathNode } from '../node';
 import { XPathExpression } from './expression';
 import { JsonToXmlConverter, JsonToXmlOptions } from './json-to-xml-converter';
-import { AtomicType, castAs, getAtomicType, resolveQNamePrefix } from '../types';
+import {
+    AtomicType,
+    aggregateDates,
+    castAs,
+    getAtomicType,
+    getDistinctKey,
+    resolveQNamePrefix,
+} from '../types';
 import {
     functionSignatureMismatch,
     unresolvedNameReference,
@@ -13,6 +20,7 @@ import * as HOF from '../functions/higher-order-functions';
 import * as MATH from '../functions/math-functions';
 import * as SEQ30 from '../functions/sequence-functions-30';
 import * as SEQ from '../functions/sequence-functions';
+import * as NUM from '../functions/numeric-functions';
 import * as ENV from '../functions/environment-functions';
 import * as STR30 from '../functions/string-functions-30';
 import * as ARRAY from '../functions/array-functions';
@@ -64,6 +72,17 @@ const toNumberValue = (arg: any): number => {
     const items = atomizeSequence(arg);
     return items.length === 0 ? NaN : Number(items[0]);
 };
+
+/**
+ * The items for fn:sum, fn:avg, fn:min and fn:max. The value of a node has no type, so
+ * it counts as a number: NaN if it is not one.
+ */
+const toAggregateItems = (arg: any): any[] =>
+    (arg === null || arg === undefined ? [] : Array.isArray(arg) ? arg : [arg]).map((item: any) => {
+        const value = atomizeItem(item);
+        if (typeof item?.nodeType !== 'number') return value;
+        return String(value).trim() === '' ? NaN : Number(value);
+    });
 
 /** Casts the argument of a constructor function called by reference, as in `xs:integer#1`. */
 const castArgument = (arg: any, typeName: string): any => {
@@ -161,23 +180,10 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     // Sequence functions
     count: (_ctx, seq) =>
         Array.isArray(seq) ? seq.length : seq === null || seq === undefined ? 0 : 1,
-    sum: (_ctx, seq) => atomizeSequence(seq).reduce((acc, val) => acc + (Number(val) || 0), 0),
-    avg: (_ctx, seq) => {
-        const items = atomizeSequence(seq);
-        if (items.length === 0) return null;
-        const sum = items.reduce((acc, val) => acc + (Number(val) || 0), 0);
-        return sum / items.length;
-    },
-    min: (_ctx, seq) => {
-        const items = atomizeSequence(seq);
-        if (items.length === 0) return null;
-        return Math.min(...items.map((v) => Number(v)));
-    },
-    max: (_ctx, seq) => {
-        const items = atomizeSequence(seq);
-        if (items.length === 0) return null;
-        return Math.max(...items.map((v) => Number(v)));
-    },
+    sum: (_ctx, seq, zero?) => SEQ.sum(toAggregateItems(seq), zero),
+    avg: (_ctx, seq) => NUM.avg(toAggregateItems(seq)),
+    min: (_ctx, seq, collation?) => NUM.min(toAggregateItems(seq), collation),
+    max: (_ctx, seq, collation?) => NUM.max(toAggregateItems(seq), collation),
     empty: (_ctx, seq) => {
         if (seq === null || seq === undefined) return true;
         if (Array.isArray(seq)) return seq.length === 0;
@@ -192,7 +198,14 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         if (!Array.isArray(seq)) return [seq];
         return [...seq].reverse();
     },
-    'distinct-values': (_ctx, seq) => Array.from(new Set(atomizeSequence(seq))),
+    'distinct-values': (_ctx, seq) => {
+        const distinct = new Map<any, any>();
+        for (const item of atomizeSequence(seq)) {
+            const key = getDistinctKey(item);
+            if (!distinct.has(key)) distinct.set(key, item);
+        }
+        return Array.from(distinct.values());
+    },
     subsequence: (_ctx, seq, start, length?) => {
         if (!Array.isArray(seq)) seq = [seq];
         const startIdx = Math.round(Number(start)) - 1;
@@ -1048,12 +1061,22 @@ export class XPathFunctionCall extends XPathExpression {
         return context.node;
     }
 
-    private sum(args: XPathResult[], context: XPathContext): number {
+    private sum(args: XPathResult[], context: XPathContext): any {
         // XPath 1.0 §4.4: the sum of number(string-value) over the nodes. A node
         // whose value is not a number makes the whole sum NaN, as in IEEE 754.
         const nodeSet = args[0];
-        if (!Array.isArray(nodeSet)) return 0;
-        return (nodeSet as any[]).reduce(
+        const isXPath1 = (context.xpathVersion ?? context.xsltVersion ?? '1.0') === '1.0';
+        if (nodeSet === null || nodeSet === undefined || (!Array.isArray(nodeSet) && isXPath1)) {
+            return args[1] ?? 0;
+        }
+        const items: any[] = Array.isArray(nodeSet) ? nodeSet : [nodeSet];
+        // The second argument, since XPath 2.0, is the result for the empty sequence.
+        if (items.length === 0) return args[1] ?? 0;
+
+        const dateResult = aggregateDates('sum', items);
+        if (dateResult !== undefined) return dateResult;
+
+        return items.reduce(
             (acc: number, node: XPathNode) =>
                 acc + this.parseXPathNumber(this.getNodeStringValue(node), context),
             0

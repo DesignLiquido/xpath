@@ -6,6 +6,7 @@
 
 import { XPathResult } from '../context';
 import { typeMismatch } from '../errors';
+import { aggregateDates, getDistinctKey, isNonNumericValue } from '../types';
 
 /**
  * fn:empty($arg as item()*) as xs:boolean
@@ -182,7 +183,7 @@ export function distinctValues(arg: XPathResult, collation?: XPathResult): XPath
         const key = getComparisonKey(item);
         if (!seen.has(key)) {
             seen.add(key);
-            result.push(atomize(item));
+            result.push(isNonNumericValue(item) ? item : atomize(item));
         }
     }
 
@@ -294,11 +295,14 @@ export function count(arg: XPathResult): number {
  * fn:sum($arg as xs:anyAtomicType*, $zero as xs:anyAtomicType?) as xs:anyAtomicType?
  * Returns the sum of the values in the input sequence.
  */
-export function sum(arg: XPathResult, zero?: XPathResult): number {
+export function sum(arg: XPathResult, zero?: XPathResult): any {
     const seq = toSequence(arg);
     if (seq.length === 0) {
-        return zero !== undefined ? Number(zero) : 0;
+        return zero !== undefined ? zero : 0;
     }
+
+    const dateResult = aggregateDates('sum', seq);
+    if (dateResult !== undefined) return dateResult;
 
     let total = 0;
     for (const item of seq) {
@@ -331,6 +335,7 @@ function toSequence(value: XPathResult): XPathResult[] {
  */
 function getComparisonKey(value: XPathResult): string {
     if (value === null || value === undefined) return 'null';
+    if (isNonNumericValue(value)) return getDistinctKey(value);
 
     const atomized = atomize(value);
 
@@ -378,6 +383,10 @@ function itemsDeepEqual(item1: XPathResult, item2: XPathResult): boolean {
     // Both nodes
     if (isNode(item1) && isNode(item2)) {
         return nodesDeepEqual(item1, item2);
+    }
+
+    if (isNonNumericValue(item1) || isNonNumericValue(item2)) {
+        return getDistinctKey(item1) === getDistinctKey(item2);
     }
 
     // Both atomic values
