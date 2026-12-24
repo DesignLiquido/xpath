@@ -1,7 +1,12 @@
 import { XPathContext } from '../context';
 import { typeMismatch } from '../errors';
-import { isXPathDate, parseXPathDate, parseXPathDateTime } from '../types';
+import { isXPathDate, isXPathTime, parseTime, parseXPathDate, parseXPathDateTime } from '../types';
+import type { XPathTime } from '../types';
 import { XPathExpression } from './expression';
+
+function isDateOrTime(value: any): value is Date | XPathTime {
+    return value instanceof Date || isXPathTime(value);
+}
 
 export class XPathBinaryExpression extends XPathExpression {
     left: XPathExpression;
@@ -33,7 +38,7 @@ export class XPathBinaryExpression extends XPathExpression {
     private compare(left: any, right: any, operator: string): boolean {
         const leftItems = Array.isArray(left) ? left : [left];
         const rightItems = Array.isArray(right) ? right : [right];
-        if ([...leftItems, ...rightItems].some((item) => item instanceof Date)) {
+        if ([...leftItems, ...rightItems].some(isDateOrTime)) {
             return leftItems.some((leftItem) =>
                 rightItems.some((rightItem) => this.compareDates(leftItem, rightItem, operator))
             );
@@ -62,17 +67,23 @@ export class XPathBinaryExpression extends XPathExpression {
     }
 
     /**
-     * Compares two items when there are dates among the operands. Dates are compared
+     * Compares two items when there are dates or times among the operands. They are compared
      * by the instant they represent. Text is converted to the type of the other item.
      */
     private compareDates(left: any, right: any, operator: string): boolean {
         const toComparable = (item: any, other: any): any => {
-            if (item instanceof Date) return item.getTime();
-            const value = item !== null && typeof item === 'object' ? this.getStringValue(item) : item;
-            if (!(other instanceof Date)) return value;
-            if (typeof value !== 'string') {
-                throw typeMismatch('a date', typeof value, 'comparison');
+            if (isDateOrTime(item)) {
+                if (isDateOrTime(other) && isXPathTime(item) !== isXPathTime(other)) {
+                    throw typeMismatch('two dates or two times', 'a date and a time', 'comparison');
+                }
+                return item.getTime();
             }
+            const value = item !== null && typeof item === 'object' ? this.getStringValue(item) : item;
+            if (!isDateOrTime(other)) return value;
+            if (typeof value !== 'string') {
+                throw typeMismatch('a date or time', typeof value, 'comparison');
+            }
+            if (isXPathTime(other)) return parseTime(value).getTime();
             return isXPathDate(other)
                 ? parseXPathDate(value).getTime()
                 : parseXPathDateTime(value).getTime();

@@ -19,6 +19,7 @@
 import { XPathExpression } from './expression';
 import { XPathContext, XPathResult } from '../context';
 import { typeMismatch } from '../errors';
+import { isXPathTime } from '../types';
 import { getStringValueFromNode } from './node-utils';
 
 export type ValueComparisonOperator = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge';
@@ -131,8 +132,12 @@ export class ValueComparisonExpression extends XPathExpression {
             return [left.getTime(), right.getTime()];
         }
 
-        // A date is not comparable with other types. The remaining objects (durations,
-        // times, maps, etc.) have no comparison here: an error is better than a wrong result.
+        if (isXPathTime(left) && isXPathTime(right)) {
+            return [left.getTime(), right.getTime()];
+        }
+
+        // A date or time is not comparable with other types. The remaining objects
+        // (durations, maps, etc.) have no comparison here: an error is better than a wrong result.
         for (const value of [left, right]) {
             if (typeof value === 'object' || typeof value === 'function') {
                 throw typeMismatch(
@@ -179,6 +184,7 @@ export class ValueComparisonExpression extends XPathExpression {
     }
 
     private describeType(value: any): string {
+        if (isXPathTime(value)) return 'time';
         return value instanceof Date ? 'date' : typeof value;
     }
 

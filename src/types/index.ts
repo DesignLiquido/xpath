@@ -118,12 +118,14 @@ export {
     parseTime,
     createXPathDate,
     createXPathDateTime,
+    createXPathTime,
     isXPathDate,
     isXPathDateTime,
+    isXPathTime,
     parseXPathDate,
     parseXPathDateTime,
 } from './datetime-types';
-export type { XPathDate, XPathDateTime } from './datetime-types';
+export type { XPathDate, XPathDateTime, XPathTime } from './datetime-types';
 export {
     GYearMonthTypeImpl,
     GYearTypeImpl,

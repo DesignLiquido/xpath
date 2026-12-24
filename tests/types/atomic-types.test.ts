@@ -343,6 +343,36 @@ describe('Atomic Types', () => {
             expect(time.timezone.minutes).toBe(30);
         });
 
+        it.each([
+            ['10:30:45', '10:30:45'],
+            [' 10:30:45Z ', '10:30:45Z'],
+            ['10:30:45-00:00', '10:30:45Z'],
+            ['10:30:45+05:30', '10:30:45+05:30'],
+            ['10:30:05.50', '10:30:05.5'],
+            ['24:00:00', '00:00:00'],
+        ])('should write "%s" as %s', (value, expected) => {
+            expect(String(castAs(value, 'time'))).toBe(expected);
+        });
+
+        it('should cast a dateTime with its time zone', () => {
+            const dateTime = castAs('2024-05-06T23:30:05.5-05:00', 'dateTime');
+            expect(String(castAs(dateTime, 'time'))).toBe('23:30:05.5-05:00');
+            expect(() => castAs(castAs('2024-05-06', 'date'), 'time')).toThrow();
+        });
+
+        it('should cast a plain object', () => {
+            const time = { hours: 9, minutes: 5, seconds: 0, timezone: { sign: '-', hours: 3, minutes: 30 } };
+            expect(String(castAs(time, 'time'))).toBe('09:05:00-03:30');
+        });
+
+        it('should not take a duration for a time', () => {
+            expect(isInstanceOf(castAs('PT1H', 'duration'), 'time')).toBe(false);
+        });
+
+        it.each(['', '24:00:01', '10:60:00', '10:30:60', '10:30:45+15:00'])('should reject "%s"', (value) => {
+            expect(() => castAs(value, 'time')).toThrow('Invalid time');
+        });
+
         it('should throw error for invalid time format', () => {
             expect(() => castAs('25:00:00', 'time')).toThrow();
             expect(() => castAs('10:30', 'time')).toThrow();

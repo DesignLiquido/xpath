@@ -46,46 +46,77 @@ export function parseDuration(value: string): {
 }
 
 /**
- * Parse ISO 8601 time format
- * Format: HH:MM:SS[.SSS][Z|±HH:MM]
+ * A value of type xs:time. As a string, it is the time as written.
  */
-export function parseTime(value: string): {
-    hours: number;
-    minutes: number;
-    seconds: number;
-    timezone?: { sign: string; hours: number; minutes: number };
-} {
-    const match = value.match(/^(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)(?:Z|([+-])(\d{2}):(\d{2}))?$/);
+export interface XPathTime {
+    readonly hours: number;
+    readonly minutes: number;
+    /** With decimals, if there are any. */
+    readonly seconds: number;
+    readonly timezone?: { sign: string; hours: number; minutes: number };
+    /** The time zone in minutes from UTC, if there is one. */
+    readonly timezoneOffset?: number;
+    /**
+     * The instant at which it is this time on a fixed day, in milliseconds. It is only
+     * meant to compare times. Without a time zone, the time is in the current local one.
+     */
+    getTime(): number;
+    toString(): string;
+}
 
-    if (!match) {
-        throw new Error(`Invalid time format: "${value}"`);
-    }
+export function isXPathTime(value: any): value is XPathTime {
+    return (
+        typeof value === 'object' &&
+        value !== null &&
+        !(value instanceof Date) &&
+        'hours' in value &&
+        typeof value.getTime === 'function'
+    );
+}
 
-    const hours = parseInt(match[1], 10);
-    const minutes = parseInt(match[2], 10);
-    const seconds = parseFloat(match[3]);
-
-    // Validate ranges
-    if (hours < 0 || hours > 23) {
-        throw new Error(`Invalid hours value: ${hours}`);
-    }
-    if (minutes < 0 || minutes > 59) {
-        throw new Error(`Invalid minutes value: ${minutes}`);
-    }
-    if (seconds < 0 || seconds >= 60) {
-        throw new Error(`Invalid seconds value: ${seconds}`);
-    }
-
-    let timezone: { sign: string; hours: number; minutes: number } | undefined;
-    if (match[4]) {
-        timezone = {
-            sign: match[4],
-            hours: parseInt(match[5], 10),
-            minutes: parseInt(match[6], 10),
+export function createXPathTime(
+    hours: number,
+    minutes: number,
+    seconds: number,
+    timezoneOffset?: number
+): XPathTime {
+    const time: any = { hours, minutes, seconds };
+    if (timezoneOffset !== undefined) {
+        const offset = Math.abs(timezoneOffset);
+        time.timezone = {
+            sign: timezoneOffset < 0 ? '-' : '+',
+            hours: Math.floor(offset / 60),
+            minutes: offset % 60,
         };
     }
 
-    return { hours, minutes, seconds, timezone };
+    const text = formatTime(hours, minutes, seconds) + formatTimezone(timezoneOffset);
+    return addProperties(time, {
+        timezoneOffset,
+        getTime: () =>
+            createInstant(
+                1972,
+                12,
+                31,
+                hours,
+                minutes,
+                seconds,
+                timezoneOffset ?? -new Date().getTimezoneOffset()
+            ).getTime(),
+        toString: () => text,
+    });
+}
+
+/**
+ * Parses the format of xs:time: hh:mm:ss, with optional decimals and time zone.
+ */
+export function parseTime(value: string): XPathTime {
+    const match = value.trim().match(TIME_REGEX);
+    const time = match && parseClock(match[1], match[2], match[3], match[4]);
+    if (!match || !time) {
+        throw new Error(`Invalid time format: "${value}"`);
+    }
+    return createXPathTime(time.hour % 24, time.minute, time.second, parseTimezone(match[5]));
 }
 
 /** Date.UTC() and the Date constructor take the years 0 to 99 as 1900 to 1999. This does not. */
@@ -145,9 +176,7 @@ export function createXPathDateTime(
     timezoneOffset?: number
 ): XPathDateTime {
     const date = createInstant(year, month, day, hour, minute, second, timezoneOffset);
-    const [, decimals] = second.toFixed(9).replace(/\.?0+$/, '').split('.');
-    const time = `${pad(hour)}:${pad(minute)}:${pad(Math.floor(second))}${decimals ? `.${decimals}` : ''}`;
-    const text = `${formatDay(year, month, day)}T${time}${formatTimezone(timezoneOffset)}`;
+    const text = `${formatDay(year, month, day)}T${formatTime(hour, minute, second)}${formatTimezone(timezoneOffset)}`;
     return addProperties(date, {
         year,
         month,
@@ -181,11 +210,11 @@ function createInstant(
     return new Date(utcMidnight(year, month, day).getTime() + minutes * 60000 + milliseconds);
 }
 
-function addProperties(date: Date, properties: Record<string, any>): Date {
+function addProperties<T>(target: T, properties: Record<string, any>): T {
     for (const [name, value] of Object.entries(properties)) {
-        Object.defineProperty(date, name, { value });
+        Object.defineProperty(target, name, { value });
     }
-    return date;
+    return target;
 }
 
 function pad(value: number, length = 2): string {
@@ -194,6 +223,11 @@ function pad(value: number, length = 2): string {
 
 function formatDay(year: number, month: number, day: number): string {
     return `${year < 0 ? '-' : ''}${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+}
+
+function formatTime(hour: number, minute: number, second: number): string {
+    const [, decimals] = second.toFixed(9).replace(/\.?0+$/, '').split('.');
+    return `${pad(hour)}:${pad(minute)}:${pad(Math.floor(second))}${decimals ? `.${decimals}` : ''}`;
 }
 
 function formatTimezone(timezoneOffset?: number): string {
@@ -209,13 +243,32 @@ function formatTimezone(timezoneOffset?: number): string {
 
 const DAY_PATTERN = '(-?(?:[1-9]\\d{3,}|0\\d{3}))-(\\d{2})-(\\d{2})';
 const TIMEZONE_PATTERN = '(Z|[+-](?:(?:0\\d|1[0-3]):[0-5]\\d|14:00))?';
+const TIME_PATTERN = '(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d+)?';
 const DATE_REGEX = new RegExp(`^${DAY_PATTERN}${TIMEZONE_PATTERN}$`);
-const DATE_TIME_REGEX = new RegExp(`^${DAY_PATTERN}T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d+)?${TIMEZONE_PATTERN}$`);
+const DATE_TIME_REGEX = new RegExp(`^${DAY_PATTERN}T${TIME_PATTERN}${TIMEZONE_PATTERN}$`);
+const TIME_REGEX = new RegExp(`^${TIME_PATTERN}${TIMEZONE_PATTERN}$`);
 
 /** Whether the day exists. If not, as in February 30, `Date` moves it to another month. */
 function isCalendarDay(year: number, month: number, day: number): boolean {
     const date = utcMidnight(year, month, day);
     return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** The parts of a time, or null if there is no such time. The hour can be 24 only in 24:00:00. */
+function parseClock(
+    hours: string,
+    minutes: string,
+    seconds: string,
+    decimals?: string
+): { hour: number; minute: number; second: number } | null {
+    const [hour, minute] = [Number(hours), Number(minutes)];
+    // Nanoseconds are enough. More digits would not fit in a number.
+    const second = Number(seconds) + Number((decimals ?? '.0').slice(0, 10));
+    const isEndOfDay = hour === 24 && minute === 0 && second === 0;
+    if ((hour > 23 && !isEndOfDay) || minute > 59 || Number(seconds) > 59) {
+        return null;
+    }
+    return { hour, minute, second };
 }
 
 function parseTimezone(timezone?: string): number | undefined {
@@ -246,22 +299,14 @@ export function parseXPathDate(value: string): XPathDate {
  */
 export function parseXPathDateTime(value: string): XPathDateTime {
     const match = value.trim().match(DATE_TIME_REGEX);
-    const [year, month, day, hour, minute, wholeSeconds] = (match ?? []).slice(1, 7).map(Number);
-    // Nanoseconds are enough. More digits would not fit in a number.
-    const second = wholeSeconds + Number((match?.[7] ?? '.0').slice(0, 10));
-    const isEndOfDay = hour === 24 && minute === 0 && second === 0;
-    if (
-        !match ||
-        !isCalendarDay(year, month, day) ||
-        (hour > 23 && !isEndOfDay) ||
-        minute > 59 ||
-        wholeSeconds > 59
-    ) {
+    const [year, month, day] = (match ?? []).slice(1, 4).map(Number);
+    const time = match && parseClock(match[4], match[5], match[6], match[7]);
+    if (!match || !time || !isCalendarDay(year, month, day)) {
         throw new Error(`Invalid dateTime value: "${value}"`);
     }
 
     const timezoneOffset = parseTimezone(match[8]);
-    if (isEndOfDay) {
+    if (time.hour === 24) {
         const nextDay = utcMidnight(year, month, day + 1);
         return createXPathDateTime(
             nextDay.getUTCFullYear(),
@@ -273,7 +318,7 @@ export function parseXPathDateTime(value: string): XPathDateTime {
             timezoneOffset
         );
     }
-    return createXPathDateTime(year, month, day, hour, minute, second, timezoneOffset);
+    return createXPathDateTime(year, month, day, time.hour, time.minute, time.second, timezoneOffset);
 }
 
 /**
@@ -366,14 +411,20 @@ export class TimeTypeImpl extends AtomicTypeImpl {
     }
 
     validate(value: any): boolean {
-        if (typeof value === 'object' && value !== null && 'hours' in value) {
-            return true;
-        }
-        return false;
+        // Durations have hours as well.
+        return typeof value === 'object' && value !== null && 'hours' in value && !('years' in value);
     }
 
-    cast(value: any): any {
-        if (this.validate(value)) return value;
+    cast(value: any): XPathTime {
+        if (isXPathTime(value)) return value;
+        if (isXPathDateTime(value)) {
+            return createXPathTime(value.hour, value.minute, value.second, value.timezoneOffset);
+        }
+        if (this.validate(value)) {
+            const { hours, minutes, seconds, timezone } = value;
+            const offset = timezone && timezone.hours * 60 + timezone.minutes;
+            return createXPathTime(hours, minutes, seconds, timezone?.sign === '-' ? 0 - offset : offset);
+        }
         if (typeof value === 'string') {
             return parseTime(value);
         }

@@ -547,3 +547,11 @@ describe('Components of an xs:dateTime value', () => {
         expect(timezoneFromDateTime(value)).toBe('-PT5H');
     });
 });
+
+describe('Components of an xs:time value', () => {
+    it('are those of the time as written', () => {
+        const value = castAs('23:15:05.5-05:00', 'time');
+        expect([hoursFromTime(value), minutesFromTime(value), secondsFromTime(value)]).toEqual([23, 15, 5.5]);
+        expect(timezoneFromTime(value)).toBe('-PT5H');
+    });
+});
