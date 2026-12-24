@@ -221,7 +221,7 @@ function deepCopyNode(node: XPathNode): XPathNode {
 
     // Copy children
     if ((node as any).childNodes) {
-        copy.childNodes = Array.from((node as any).childNodes).map((child: XPathNode) => deepCopyNode(child));
+        copy.childNodes = Array.from((node as any).childNodes as XPathNode[]).map((child) => deepCopyNode(child));
     }
 
     // Copy parent reference (to original parent, not copy)

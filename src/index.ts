@@ -101,6 +101,7 @@ export {
     DoubleTypeImpl,
     IntegerTypeImpl,
     DurationTypeImpl,
+    DerivedDurationTypeImpl,
     DateTimeTypeImpl,
     DateTypeImpl,
     TimeTypeImpl,

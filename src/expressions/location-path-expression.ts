@@ -1,3 +1,5 @@
+import { hasNonNodeContextItem } from '../context';
+import { contextItemNotNodeInPath } from '../errors';
 import { XPathExpression } from './expression';
 import { XPathStep } from './step-expression';
 
@@ -11,22 +13,31 @@ export class XPathLocationPath extends XPathExpression {
         this.absolute = absolute;
     }
 
-    evaluate(context: any): any[] {
+    evaluate(context: any): any {
         let nodes: any[];
 
         if (this.absolute) {
             // Start from document root
-            const root = this.getDocumentRoot(context?.node);
+            // Strictly, this is an error if the context item is not a node.
+            const root = this.getDocumentRoot(context?.node ?? context?.outerNode);
             nodes = root ? [root] : [];
         } else {
             // Start from context node or context item (XPath 3.0)
             if (context?.node) {
                 nodes = [context.node];
-            } else if (context?.contextItem !== undefined) {
-                // XPath 3.0: atomic context item - only valid for self axis (.)
-                // For location paths starting with '.', the first step will handle atomic items
-                // We use a special marker to indicate we're starting with an atomic context
-                nodes = [{ __atomicContextItem: context.contextItem }];
+            } else if (context && hasNonNodeContextItem(context)) {
+                // The context item is not a node: only `.` is valid.
+                const [firstStep] = this.steps;
+                if (
+                    this.steps.length !== 1 ||
+                    firstStep.axis !== 'self' ||
+                    firstStep.nodeTest.type !== 'node-type' ||
+                    firstStep.nodeTest.nodeType !== 'node'
+                ) {
+                    throw contextItemNotNodeInPath();
+                }
+                // The item itself, not a sequence, as a literal would give.
+                return firstStep.predicates.length === 0 ? context.contextItem : firstStep.evaluate(context);
             } else {
                 nodes = [];
             }
@@ -37,17 +48,9 @@ export class XPathLocationPath extends XPathExpression {
             const nextNodes: any[] = [];
 
             for (const node of nodes) {
-                // Handle atomic context item marker
-                if (node && node.__atomicContextItem !== undefined) {
-                    // Pass the atomic item through the step context
-                    const stepContext = { ...context, contextItem: node.__atomicContextItem };
-                    const result = step.evaluate(stepContext);
-                    nextNodes.push(...result);
-                } else {
-                    const stepContext = { ...context, node };
-                    const result = step.evaluate(stepContext);
-                    nextNodes.push(...result);
-                }
+                const stepContext = { ...context, node };
+                const result = step.evaluate(stepContext);
+                nextNodes.push(...result);
             }
 
             // Remove duplicates while preserving document order

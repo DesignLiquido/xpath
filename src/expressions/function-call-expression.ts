@@ -1,8 +1,15 @@
-import { XPathContext, XPathResult } from '../context';
+import { XPathContext, XPathResult, hasNonNodeContextItem } from '../context';
 import { XPathNode } from '../node';
 import { XPathExpression } from './expression';
 import { JsonToXmlConverter, JsonToXmlOptions } from './json-to-xml-converter';
-import { AtomicType, castAs, getAtomicType } from '../types';
+import {
+    AtomicType,
+    aggregateDates,
+    castAs,
+    getAtomicType,
+    getDistinctKey,
+    resolveQNamePrefix,
+} from '../types';
 import {
     functionSignatureMismatch,
     unresolvedNameReference,
@@ -13,6 +20,7 @@ import * as HOF from '../functions/higher-order-functions';
 import * as MATH from '../functions/math-functions';
 import * as SEQ30 from '../functions/sequence-functions-30';
 import * as SEQ from '../functions/sequence-functions';
+import * as NUM from '../functions/numeric-functions';
 import * as ENV from '../functions/environment-functions';
 import * as STR30 from '../functions/string-functions-30';
 import * as ARRAY from '../functions/array-functions';
@@ -22,6 +30,8 @@ import * as JSONF from '../functions/json-functions';
 import * as QNAME from '../functions/qname-functions';
 import * as URI from '../functions/uri-functions';
 import * as NODE from '../functions/node-functions';
+import * as DATE from '../functions/datetime-functions';
+import { formatDateOrTime } from '../functions/date-formatting';
 import { getStringValueFromNode } from './node-utils';
 
 /**
@@ -64,6 +74,54 @@ const toNumberValue = (arg: any): number => {
     const items = atomizeSequence(arg);
     return items.length === 0 ? NaN : Number(items[0]);
 };
+
+/**
+ * The items for fn:sum, fn:avg, fn:min and fn:max. The value of a node has no type, so
+ * it counts as a number: NaN if it is not one.
+ */
+const toAggregateItems = (arg: any): any[] =>
+    (arg === null || arg === undefined ? [] : Array.isArray(arg) ? arg : [arg]).map((item: any) => {
+        const value = atomizeItem(item);
+        if (typeof item?.nodeType !== 'number') return value;
+        return String(value).trim() === '' ? NaN : Number(value);
+    });
+
+/** Casts the argument of a constructor function called by reference, as in `xs:integer#1`. */
+const castArgument = (arg: any, typeName: string): any => {
+    const item = Array.isArray(arg) && arg.length === 1 ? arg[0] : arg;
+    if (item === null || item === undefined || (Array.isArray(item) && item.length === 0)) {
+        return [];
+    }
+    return castAs(atomizeItem(item), typeName);
+};
+
+/**
+ * Calls a function of one argument with the argument cast to a type, and casts the result if
+ * `resultType` is given. The empty sequence gives the empty sequence.
+ */
+const callWithType = (fn: (arg: any) => any, arg: any, typeName: string, resultType?: string): any => {
+    const value = castArgument(arg, typeName);
+    const result = Array.isArray(value) ? null : fn(value);
+    if (result === null) return [];
+    return resultType ? castAs(result, resultType) : result;
+};
+
+/** Calls one of the adjust-*-to-timezone functions. Without a time zone, they use the implicit one. */
+const adjustToTimezone = (fn: typeof DATE.adjustDateToTimezone, typeName: string) =>
+    (ctx: XPathContext, arg: any, ...timezone: any[]): any => {
+        const target = timezone.length === 0 ? undefined : castArgument(timezone[0], 'dayTimeDuration');
+        return callWithType((value) => fn(value, target, ctx), arg, typeName, typeName);
+    };
+
+/** fn:format-dateTime, fn:format-date or fn:format-time. The last argument, the place, has no effect. */
+const formatWithPicture = (typeName: string) =>
+    (_ctx: XPathContext, arg: any, picture: any, language?: any, calendar?: any): any =>
+        callWithType(
+            (value) =>
+                formatDateOrTime(value, toStringValue(picture), toStringValue(language), toStringValue(calendar)),
+            arg,
+            typeName
+        );
 
 /**
  * Built-in function registry for XPath 2.0+ functions and for XPath 3.0
@@ -152,23 +210,10 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     // Sequence functions
     count: (_ctx, seq) =>
         Array.isArray(seq) ? seq.length : seq === null || seq === undefined ? 0 : 1,
-    sum: (_ctx, seq) => atomizeSequence(seq).reduce((acc, val) => acc + (Number(val) || 0), 0),
-    avg: (_ctx, seq) => {
-        const items = atomizeSequence(seq);
-        if (items.length === 0) return null;
-        const sum = items.reduce((acc, val) => acc + (Number(val) || 0), 0);
-        return sum / items.length;
-    },
-    min: (_ctx, seq) => {
-        const items = atomizeSequence(seq);
-        if (items.length === 0) return null;
-        return Math.min(...items.map((v) => Number(v)));
-    },
-    max: (_ctx, seq) => {
-        const items = atomizeSequence(seq);
-        if (items.length === 0) return null;
-        return Math.max(...items.map((v) => Number(v)));
-    },
+    sum: (_ctx, seq, zero?) => SEQ.sum(toAggregateItems(seq), zero),
+    avg: (_ctx, seq) => NUM.avg(toAggregateItems(seq)),
+    min: (_ctx, seq, collation?) => NUM.min(toAggregateItems(seq), collation),
+    max: (_ctx, seq, collation?) => NUM.max(toAggregateItems(seq), collation),
     empty: (_ctx, seq) => {
         if (seq === null || seq === undefined) return true;
         if (Array.isArray(seq)) return seq.length === 0;
@@ -183,7 +228,14 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         if (!Array.isArray(seq)) return [seq];
         return [...seq].reverse();
     },
-    'distinct-values': (_ctx, seq) => Array.from(new Set(atomizeSequence(seq))),
+    'distinct-values': (_ctx, seq) => {
+        const distinct = new Map<any, any>();
+        for (const item of atomizeSequence(seq)) {
+            const key = getDistinctKey(item);
+            if (!distinct.has(key)) distinct.set(key, item);
+        }
+        return Array.from(distinct.values());
+    },
     subsequence: (_ctx, seq, start, length?) => {
         if (!Array.isArray(seq)) seq = [seq];
         const startIdx = Math.round(Number(start)) - 1;
@@ -316,41 +368,43 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
 
     // XPath 2.0 Type Constructor Functions (xs:* namespace)
     // These wrap the type system's castAs functionality for function references
-    'xs:string': (_ctx, arg) => castAs(arg, 'string'),
-    'xs:boolean': (_ctx, arg) => castAs(arg, 'boolean'),
-    'xs:decimal': (_ctx, arg) => castAs(arg, 'decimal'),
-    'xs:float': (_ctx, arg) => castAs(arg, 'float'),
-    'xs:double': (_ctx, arg) => castAs(arg, 'double'),
-    'xs:integer': (_ctx, arg) => castAs(arg, 'integer'),
-    'xs:duration': (_ctx, arg) => castAs(arg, 'duration'),
-    'xs:dateTime': (_ctx, arg) => castAs(arg, 'dateTime'),
-    'xs:date': (_ctx, arg) => castAs(arg, 'date'),
-    'xs:time': (_ctx, arg) => castAs(arg, 'time'),
-    'xs:anyURI': (_ctx, arg) => castAs(arg, 'anyURI'),
-    'xs:QName': (_ctx, arg) => castAs(arg, 'QName'),
-    'xs:untypedAtomic': (_ctx, arg) => castAs(arg, 'untypedAtomic'),
+    'xs:string': (_ctx, arg) => castArgument(arg, 'string'),
+    'xs:boolean': (_ctx, arg) => castArgument(arg, 'boolean'),
+    'xs:decimal': (_ctx, arg) => castArgument(arg, 'decimal'),
+    'xs:float': (_ctx, arg) => castArgument(arg, 'float'),
+    'xs:double': (_ctx, arg) => castArgument(arg, 'double'),
+    'xs:integer': (_ctx, arg) => castArgument(arg, 'integer'),
+    'xs:duration': (_ctx, arg) => castArgument(arg, 'duration'),
+    'xs:yearMonthDuration': (_ctx, arg) => castArgument(arg, 'yearMonthDuration'),
+    'xs:dayTimeDuration': (_ctx, arg) => castArgument(arg, 'dayTimeDuration'),
+    'xs:dateTime': (_ctx, arg) => castArgument(arg, 'dateTime'),
+    'xs:date': (_ctx, arg) => castArgument(arg, 'date'),
+    'xs:time': (_ctx, arg) => castArgument(arg, 'time'),
+    'xs:anyURI': (_ctx, arg) => castArgument(arg, 'anyURI'),
+    'xs:QName': (ctx, arg) => resolveQNamePrefix(castArgument(arg, 'QName'), ctx?.namespaces),
+    'xs:untypedAtomic': (_ctx, arg) => castArgument(arg, 'untypedAtomic'),
     // Gregorian types
-    'xs:gYearMonth': (_ctx, arg) => castAs(arg, 'gYearMonth'),
-    'xs:gYear': (_ctx, arg) => castAs(arg, 'gYear'),
-    'xs:gMonthDay': (_ctx, arg) => castAs(arg, 'gMonthDay'),
-    'xs:gDay': (_ctx, arg) => castAs(arg, 'gDay'),
-    'xs:gMonth': (_ctx, arg) => castAs(arg, 'gMonth'),
+    'xs:gYearMonth': (_ctx, arg) => castArgument(arg, 'gYearMonth'),
+    'xs:gYear': (_ctx, arg) => castArgument(arg, 'gYear'),
+    'xs:gMonthDay': (_ctx, arg) => castArgument(arg, 'gMonthDay'),
+    'xs:gDay': (_ctx, arg) => castArgument(arg, 'gDay'),
+    'xs:gMonth': (_ctx, arg) => castArgument(arg, 'gMonth'),
     // Binary types
-    'xs:hexBinary': (_ctx, arg) => castAs(arg, 'hexBinary'),
-    'xs:base64Binary': (_ctx, arg) => castAs(arg, 'base64Binary'),
+    'xs:hexBinary': (_ctx, arg) => castArgument(arg, 'hexBinary'),
+    'xs:base64Binary': (_ctx, arg) => castArgument(arg, 'base64Binary'),
     // Integer-derived types
-    'xs:long': (_ctx, arg) => castAs(arg, 'long'),
-    'xs:int': (_ctx, arg) => castAs(arg, 'int'),
-    'xs:short': (_ctx, arg) => castAs(arg, 'short'),
-    'xs:byte': (_ctx, arg) => castAs(arg, 'byte'),
-    'xs:nonPositiveInteger': (_ctx, arg) => castAs(arg, 'nonPositiveInteger'),
-    'xs:negativeInteger': (_ctx, arg) => castAs(arg, 'negativeInteger'),
-    'xs:nonNegativeInteger': (_ctx, arg) => castAs(arg, 'nonNegativeInteger'),
-    'xs:positiveInteger': (_ctx, arg) => castAs(arg, 'positiveInteger'),
-    'xs:unsignedLong': (_ctx, arg) => castAs(arg, 'unsignedLong'),
-    'xs:unsignedInt': (_ctx, arg) => castAs(arg, 'unsignedInt'),
-    'xs:unsignedShort': (_ctx, arg) => castAs(arg, 'unsignedShort'),
-    'xs:unsignedByte': (_ctx, arg) => castAs(arg, 'unsignedByte'),
+    'xs:long': (_ctx, arg) => castArgument(arg, 'long'),
+    'xs:int': (_ctx, arg) => castArgument(arg, 'int'),
+    'xs:short': (_ctx, arg) => castArgument(arg, 'short'),
+    'xs:byte': (_ctx, arg) => castArgument(arg, 'byte'),
+    'xs:nonPositiveInteger': (_ctx, arg) => castArgument(arg, 'nonPositiveInteger'),
+    'xs:negativeInteger': (_ctx, arg) => castArgument(arg, 'negativeInteger'),
+    'xs:nonNegativeInteger': (_ctx, arg) => castArgument(arg, 'nonNegativeInteger'),
+    'xs:positiveInteger': (_ctx, arg) => castArgument(arg, 'positiveInteger'),
+    'xs:unsignedLong': (_ctx, arg) => castArgument(arg, 'unsignedLong'),
+    'xs:unsignedInt': (_ctx, arg) => castArgument(arg, 'unsignedInt'),
+    'xs:unsignedShort': (_ctx, arg) => castArgument(arg, 'unsignedShort'),
+    'xs:unsignedByte': (_ctx, arg) => castArgument(arg, 'unsignedByte'),
 
     // XPath 2.0 QName Functions
     QName: (_ctx, uri, qname) => QNAME.QName(uri, qname),
@@ -381,6 +435,39 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'one-or-more': (_ctx, arg) => SEQ.oneOrMore(arg),
     'exactly-one': (_ctx, arg) => SEQ.exactlyOne(arg),
     unordered: (_ctx, arg) => SEQ.unordered(arg),
+
+    // XPath 2.0 Date/Time Functions
+    'current-dateTime': (ctx) => castAs(DATE.currentDateTime(ctx), 'dateTime'),
+    'current-date': (ctx) => castAs(DATE.currentDate(ctx), 'date'),
+    'current-time': (ctx) => castAs(DATE.currentTime(ctx), 'time'),
+    'implicit-timezone': (ctx) => castAs(DATE.implicitTimezone(ctx), 'dayTimeDuration'),
+    'year-from-dateTime': (_ctx, arg) => callWithType(DATE.yearFromDateTime, arg, 'dateTime'),
+    'month-from-dateTime': (_ctx, arg) => callWithType(DATE.monthFromDateTime, arg, 'dateTime'),
+    'day-from-dateTime': (_ctx, arg) => callWithType(DATE.dayFromDateTime, arg, 'dateTime'),
+    'hours-from-dateTime': (_ctx, arg) => callWithType(DATE.hoursFromDateTime, arg, 'dateTime'),
+    'minutes-from-dateTime': (_ctx, arg) => callWithType(DATE.minutesFromDateTime, arg, 'dateTime'),
+    'seconds-from-dateTime': (_ctx, arg) => callWithType(DATE.secondsFromDateTime, arg, 'dateTime'),
+    'timezone-from-dateTime': (_ctx, arg) => callWithType(DATE.timezoneFromDateTime, arg, 'dateTime', 'dayTimeDuration'),
+    'year-from-date': (_ctx, arg) => callWithType(DATE.yearFromDate, arg, 'date'),
+    'month-from-date': (_ctx, arg) => callWithType(DATE.monthFromDate, arg, 'date'),
+    'day-from-date': (_ctx, arg) => callWithType(DATE.dayFromDate, arg, 'date'),
+    'timezone-from-date': (_ctx, arg) => callWithType(DATE.timezoneFromDate, arg, 'date', 'dayTimeDuration'),
+    'hours-from-time': (_ctx, arg) => callWithType(DATE.hoursFromTime, arg, 'time'),
+    'minutes-from-time': (_ctx, arg) => callWithType(DATE.minutesFromTime, arg, 'time'),
+    'seconds-from-time': (_ctx, arg) => callWithType(DATE.secondsFromTime, arg, 'time'),
+    'timezone-from-time': (_ctx, arg) => callWithType(DATE.timezoneFromTime, arg, 'time', 'dayTimeDuration'),
+    'years-from-duration': (_ctx, arg) => callWithType(DATE.yearsFromDuration, arg, 'duration'),
+    'months-from-duration': (_ctx, arg) => callWithType(DATE.monthsFromDuration, arg, 'duration'),
+    'days-from-duration': (_ctx, arg) => callWithType(DATE.daysFromDuration, arg, 'duration'),
+    'hours-from-duration': (_ctx, arg) => callWithType(DATE.hoursFromDuration, arg, 'duration'),
+    'minutes-from-duration': (_ctx, arg) => callWithType(DATE.minutesFromDuration, arg, 'duration'),
+    'seconds-from-duration': (_ctx, arg) => callWithType(DATE.secondsFromDuration, arg, 'duration'),
+    'adjust-dateTime-to-timezone': adjustToTimezone(DATE.adjustDateTimeToTimezone, 'dateTime'),
+    'adjust-date-to-timezone': adjustToTimezone(DATE.adjustDateToTimezone, 'date'),
+    'adjust-time-to-timezone': adjustToTimezone(DATE.adjustTimeToTimezone, 'time'),
+    'format-dateTime': formatWithPicture('dateTime'),
+    'format-date': formatWithPicture('date'),
+    'format-time': formatWithPicture('time'),
 };
 
 /**
@@ -496,6 +583,8 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     'xs:double': [1, 1],
     'xs:integer': [1, 1],
     'xs:duration': [1, 1],
+    'xs:yearMonthDuration': [1, 1],
+    'xs:dayTimeDuration': [1, 1],
     'xs:dateTime': [1, 1],
     'xs:date': [1, 1],
     'xs:time': [1, 1],
@@ -551,6 +640,39 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     'one-or-more': [1, 1],
     'exactly-one': [1, 1],
     unordered: [1, 1],
+
+    // XPath 2.0 Date/Time Functions
+    'current-dateTime': [0, 0],
+    'current-date': [0, 0],
+    'current-time': [0, 0],
+    'implicit-timezone': [0, 0],
+    'year-from-dateTime': [1, 1],
+    'month-from-dateTime': [1, 1],
+    'day-from-dateTime': [1, 1],
+    'hours-from-dateTime': [1, 1],
+    'minutes-from-dateTime': [1, 1],
+    'seconds-from-dateTime': [1, 1],
+    'timezone-from-dateTime': [1, 1],
+    'year-from-date': [1, 1],
+    'month-from-date': [1, 1],
+    'day-from-date': [1, 1],
+    'timezone-from-date': [1, 1],
+    'hours-from-time': [1, 1],
+    'minutes-from-time': [1, 1],
+    'seconds-from-time': [1, 1],
+    'timezone-from-time': [1, 1],
+    'years-from-duration': [1, 1],
+    'months-from-duration': [1, 1],
+    'days-from-duration': [1, 1],
+    'hours-from-duration': [1, 1],
+    'minutes-from-duration': [1, 1],
+    'seconds-from-duration': [1, 1],
+    'adjust-dateTime-to-timezone': [1, 2],
+    'adjust-date-to-timezone': [1, 2],
+    'adjust-time-to-timezone': [1, 2],
+    'format-dateTime': [2, 5],
+    'format-date': [2, 5],
+    'format-time': [2, 5],
 };
 
 /**
@@ -592,12 +714,9 @@ export class XPathFunctionCall extends XPathExpression {
 
             const raw = evaluatedArgs[0];
             if (Array.isArray(raw)) {
+                // The parameter type is `xs:anyAtomicType?`: empty gives empty.
                 if (raw.length === 0) {
-                    throw typeMismatch(
-                        'single item',
-                        'empty sequence',
-                        `constructor function ${this.name}`
-                    );
+                    return [];
                 }
                 if (raw.length !== 1) {
                     throw typeMismatch(
@@ -606,18 +725,14 @@ export class XPathFunctionCall extends XPathExpression {
                         `constructor function ${this.name}`
                     );
                 }
-                return this.castConstructorValue(constructorType, raw[0]);
+                return this.castConstructorValue(constructorType, raw[0], context);
             }
 
             if (raw === undefined || raw === null) {
-                throw typeMismatch(
-                    'single item',
-                    'empty sequence',
-                    `constructor function ${this.name}`
-                );
+                return [];
             }
 
-            return this.castConstructorValue(constructorType, raw);
+            return this.castConstructorValue(constructorType, raw, context);
         }
 
         // Built-in XPath 1.0 functions
@@ -795,11 +910,13 @@ export class XPathFunctionCall extends XPathExpression {
         return getAtomicType(localName);
     }
 
-    private castConstructorValue(constructorType: AtomicType, value: unknown): XPathResult {
+    private castConstructorValue(constructorType: AtomicType, value: unknown, context: XPathContext): XPathResult {
+        // A node is converted from its string value.
+        const atomicValue = atomizeItem(value);
         try {
-            return constructorType.cast(value);
+            return resolveQNamePrefix(constructorType.cast(atomicValue), context.namespaces);
         } catch (err) {
-            throw invalidCastArgument(value, this.name);
+            throw invalidCastArgument(atomicValue, this.name);
         }
     }
 
@@ -837,7 +954,9 @@ export class XPathFunctionCall extends XPathExpression {
         const toNumberFromString = (text: string): number => this.parseXPathNumber(text, context);
 
         if (args.length === 0) {
-            return toNumberFromString(this.stringValue([], context));
+            return hasNonNodeContextItem(context)
+                ? this.toNumber([context.contextItem], context)
+                : toNumberFromString(this.stringValue([], context));
         }
         const value = args[0];
 
@@ -864,7 +983,7 @@ export class XPathFunctionCall extends XPathExpression {
 
     private stringValue(args: XPathResult[], context: XPathContext): string {
         if (args.length === 0) {
-            return this.getNodeStringValue(context.node);
+            return this.getNodeStringValue(context.node ?? context.contextItem);
         }
         const value = args[0];
         if (Array.isArray(value) && value.length > 0) {
@@ -903,7 +1022,7 @@ export class XPathFunctionCall extends XPathExpression {
      * - Other nodes: Their text content
      */
     private getNodeStringValue(node: any): string {
-        if (!node) {
+        if (node === null || node === undefined) {
             return '';
         }
 
@@ -1032,15 +1151,28 @@ export class XPathFunctionCall extends XPathExpression {
         if (args.length > 0 && Array.isArray(args[0]) && args[0].length > 0) {
             return args[0][0];
         }
+        if (args.length === 0 && hasNonNodeContextItem(context)) {
+            throw typeMismatch('a node', typeof context.contextItem, `${this.name}()`);
+        }
         return context.node;
     }
 
-    private sum(args: XPathResult[], context: XPathContext): number {
+    private sum(args: XPathResult[], context: XPathContext): any {
         // XPath 1.0 §4.4: the sum of number(string-value) over the nodes. A node
         // whose value is not a number makes the whole sum NaN, as in IEEE 754.
         const nodeSet = args[0];
-        if (!Array.isArray(nodeSet)) return 0;
-        return (nodeSet as any[]).reduce(
+        const isXPath1 = (context.xpathVersion ?? context.xsltVersion ?? '1.0') === '1.0';
+        if (nodeSet === null || nodeSet === undefined || (!Array.isArray(nodeSet) && isXPath1)) {
+            return args[1] ?? 0;
+        }
+        const items: any[] = Array.isArray(nodeSet) ? nodeSet : [nodeSet];
+        // The second argument, since XPath 2.0, is the result for the empty sequence.
+        if (items.length === 0) return args[1] ?? 0;
+
+        const dateResult = aggregateDates('sum', items);
+        if (dateResult !== undefined) return dateResult;
+
+        return items.reduce(
             (acc: number, node: XPathNode) =>
                 acc + this.parseXPathNumber(this.getNodeStringValue(node), context),
             0
@@ -1052,6 +1184,9 @@ export class XPathFunctionCall extends XPathExpression {
         // its nearest ancestor that has one. Subcodes match ("en" matches "en-US").
         const targetLang = this.convertToString(args[0]).toLowerCase();
         const nodeArg = args[1];
+        if (args.length < 2 && hasNonNodeContextItem(context)) {
+            throw typeMismatch('a node', typeof context.contextItem, 'lang()');
+        }
         let node: any = Array.isArray(nodeArg) ? nodeArg[0] : nodeArg ?? context.node;
         while (node) {
             const lang = this.getXmlLang(node);

@@ -1,5 +1,5 @@
 import { XPathExpression } from './expression';
-import { XPathContext } from '../context';
+import { XPathContext, createItemContext } from '../context';
 import { XPathPredicate } from './predicate-expression';
 
 /**
@@ -86,12 +86,8 @@ export class XPathFilterExpression extends XPathExpression {
         // Iterate through each item with position and size
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
-            const itemContext: XPathContext = {
-                ...context,
-                node: item?.nodeType !== undefined ? item : context.node,
-                position: i + 1, // XPath uses 1-based indexing
-                size: items.length,
-            };
+            // XPath uses 1-based indexing
+            const itemContext = createItemContext(context, item, i + 1, items.length);
 
             // Evaluate the predicate for this item
             if (this.testPredicate(predicateExpr, itemContext)) {

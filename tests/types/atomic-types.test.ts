@@ -72,12 +72,18 @@ describe('Atomic Types', () => {
         it('should cast numeric values', () => {
             expect(castAs(1, 'boolean')).toBe(true);
             expect(castAs(0, 'boolean')).toBe(false);
+            expect(castAs(-0, 'boolean')).toBe(false);
+            expect(castAs(NaN, 'boolean')).toBe(false);
+            expect(castAs(2, 'boolean')).toBe(true);
+            expect(castAs(-1, 'boolean')).toBe(true);
+            expect(castAs(0.5, 'boolean')).toBe(true);
+            expect(castAs(Infinity, 'boolean')).toBe(true);
         });
 
         it('should throw error for invalid casts', () => {
             expect(() => castAs('yes', 'boolean')).toThrow();
-            expect(() => castAs(2, 'boolean')).toThrow();
-            expect(() => castAs(-1, 'boolean')).toThrow();
+            expect(() => castAs('2', 'boolean')).toThrow();
+            expect(() => castAs('-1', 'boolean')).toThrow();
         });
     });
 
@@ -103,6 +109,9 @@ describe('Atomic Types', () => {
 
         it('should throw error for invalid values', () => {
             expect(() => castAs('abc', 'decimal')).toThrow();
+            expect(() => castAs('12abc', 'decimal')).toThrow();
+            expect(() => castAs('1e2', 'decimal')).toThrow();
+            expect(castAs('1e2', 'double')).toBe(100);
             expect(() => castAs(Infinity, 'decimal')).toThrow();
             expect(() => castAs(NaN, 'decimal')).toThrow();
         });
@@ -146,7 +155,8 @@ describe('Atomic Types', () => {
             expect(castAs(123.999, 'integer')).toBe(123);
             expect(castAs(-123.456, 'integer')).toBe(-123);
             expect(castAs('123', 'integer')).toBe(123);
-            expect(castAs('123.456', 'integer')).toBe(123);
+            expect(castAs(' +123 ', 'integer')).toBe(123);
+            expect(castAs('-0123', 'integer')).toBe(-123);
         });
 
         it('should cast boolean values', () => {
@@ -156,6 +166,10 @@ describe('Atomic Types', () => {
 
         it('should throw error for special values', () => {
             expect(() => castAs(Infinity, 'integer')).toThrow();
+            for (const value of ['123.456', '5.0', '5.', '1e3', '', '-']) {
+                expect(() => castAs(value, 'integer')).toThrow('to xs:integer');
+                expect(() => castAs(value, 'int')).toThrow('to xs:integer');
+            }
             expect(() => castAs(NaN, 'integer')).toThrow();
         });
     });
@@ -221,11 +235,172 @@ describe('Atomic Types', () => {
 
     describe('xs:date', () => {
         it('should cast to date and reset time', () => {
-            const date = castAs('2024-01-15T10:30:00Z', 'date');
+            const date = castAs(castAs('2024-01-15T10:30:00', 'dateTime'), 'date');
             expect(date).toBeInstanceOf(Date);
+            expect(String(date)).toBe('2024-01-15');
             expect(date.getHours()).toBe(0);
             expect(date.getMinutes()).toBe(0);
             expect(date.getSeconds()).toBe(0);
+        });
+    });
+
+    describe('Durations, names and gregorian values as strings', () => {
+        it.each([
+            ['duration', 'P1Y2M3DT4H5M6.50S', 'P1Y2M3DT4H5M6.5S'],
+            ['duration', 'P13M', 'P1Y1M'],
+            ['duration', 'PT36H', 'P1DT12H'],
+            ['duration', 'PT60S', 'PT1M'],
+            ['duration', 'PT0.5S', 'PT0.5S'],
+            ['duration', '-P1DT1S', '-P1DT1S'],
+            ['duration', '-P0D', 'PT0S'],
+            ['yearMonthDuration', 'P13M', 'P1Y1M'],
+            ['yearMonthDuration', '-P1Y', '-P1Y'],
+            ['yearMonthDuration', 'P0Y', 'P0M'],
+            ['dayTimeDuration', 'PT36H', 'P1DT12H'],
+            ['dayTimeDuration', 'P1DT1M', 'P1DT1M'],
+            ['dayTimeDuration', 'PT5M', 'PT5M'],
+            ['dayTimeDuration', 'P0D', 'PT0S'],
+            ['QName', 'element', 'element'],
+            ['QName', ' ex:élément ', 'ex:élément'],
+            ['gYear', '2024', '2024'],
+            ['gYear', '-0044Z', '-0044Z'],
+            ['gYear', '12024', '12024'],
+            ['gYearMonth', '2024-05+02:00', '2024-05+02:00'],
+            ['gMonthDay', '--02-29', '--02-29'],
+            ['gMonth', '--05-03:00', '--05-03:00'],
+            ['gDay', '---31', '---31'],
+        ])('writes the %s "%s" as %s', (type, value, expected) => {
+            expect(String(castAs(value, type))).toBe(expected);
+        });
+
+        it.each([
+            ['duration', 'P1DT'], ['duration', ''], ['yearMonthDuration', 'P1D'], ['yearMonthDuration', 'P1YT1H'],
+            ['yearMonthDuration', 'P1DT5M'], ['dayTimeDuration', 'P1Y'], ['dayTimeDuration', 'P1M'],
+            ['dayTimeDuration', 'P1M1DT1M'], ['dayTimeDuration', 'P'], ['QName', ''], ['QName', 'a b'], ['QName', '1a'], ['QName', 'a:b:c'],
+            ['QName', ':a'], ['gYear', '24'], ['gYear', '02024'], ['gMonthDay', '--02-30'], ['gMonthDay', '--04-31'],
+            ['gDay', '---06+15:00'],
+        ])('rejects the %s "%s"', (type, value) => {
+            expect(() => castAs(value, type)).toThrow();
+        });
+
+        it.each([
+            ['gYear', '2024+02:00'],
+            ['gYearMonth', '2024-05+02:00'],
+            ['gMonthDay', '--05-06+02:00'],
+            ['gMonth', '--05+02:00'],
+            ['gDay', '---06+02:00'],
+        ])('casts a date and a dateTime to %s', (type, expected) => {
+            expect(String(castAs(castAs('2024-05-06+02:00', 'date'), type))).toBe(expected);
+            expect(String(castAs(castAs('2024-05-06T23:00:00+02:00', 'dateTime'), type))).toBe(expected);
+        });
+
+        it('tells the types apart', () => {
+            const types = ['date', 'dateTime', 'time', 'duration', 'gYear', 'gYearMonth', 'gMonth', 'gMonthDay', 'gDay', 'QName'];
+            const values = [
+                '2024-05-06', '2024-05-06T10:00:00', '10:00:00', 'P1D', '2024', '2024-05', '--05', '--05-06', '---06', 'a',
+            ];
+            values.forEach((value, i) => {
+                const typed = castAs(value, types[i]);
+                expect(types.filter((type) => isInstanceOf(typed, type))).toEqual([types[i]]);
+            });
+        });
+
+        it('casts between the durations', () => {
+            const duration = castAs('-P1Y2M3DT4H', 'duration');
+            expect(String(castAs(duration, 'yearMonthDuration'))).toBe('-P1Y2M');
+            expect(String(castAs(duration, 'dayTimeDuration'))).toBe('-P3DT4H');
+            const months = castAs('P14M', 'yearMonthDuration');
+            expect(String(castAs(months, 'duration'))).toBe('P1Y2M');
+            expect(String(castAs(months, 'dayTimeDuration'))).toBe('PT0S');
+        });
+
+        it('takes the derived durations for durations, but not the opposite', () => {
+            const months = castAs('P1M', 'yearMonthDuration');
+            expect(isInstanceOf(months, 'duration')).toBe(true);
+            expect(isInstanceOf(months, 'dayTimeDuration')).toBe(false);
+            expect(isInstanceOf(castAs(months, 'duration'), 'yearMonthDuration')).toBe(false);
+        });
+
+        it('takes plain objects', () => {
+            expect(String(castAs({ year: 2024, month: 5 }, 'gYearMonth'))).toBe('2024-05');
+            expect(String(castAs({ years: 1, months: 2, days: 0, hours: 0, minutes: 0, seconds: 0 }, 'duration'))).toBe('P1Y2M');
+        });
+    });
+
+    describe('xs:dateTime format', () => {
+        it.each([
+            ['2024-05-06T10:00:00', '2024-05-06T10:00:00'],
+            [' 2024-05-06T10:00:00Z ', '2024-05-06T10:00:00Z'],
+            ['2024-05-06T10:00:00-00:00', '2024-05-06T10:00:00Z'],
+            ['2024-05-06T10:00:00+05:30', '2024-05-06T10:00:00+05:30'],
+            ['2024-05-06T10:00:05.50', '2024-05-06T10:00:05.5'],
+            ['2024-05-06T10:00:10.000', '2024-05-06T10:00:10'],
+            ['2024-05-06T10:00:59.999999999999', '2024-05-06T10:00:59.999999999'],
+            ['2024-12-31T24:00:00Z', '2025-01-01T00:00:00Z'],
+            ['-0044-03-15T12:00:00', '-0044-03-15T12:00:00'],
+        ])('casts "%s" to %s', (value, expected) => {
+            expect(String(castAs(value, 'dateTime'))).toBe(expected);
+        });
+
+        it.each([
+            '', '42', '2024-05-06', '2024-05-06 10:00:00', '2024-05-06T10:00', '2024-05-06T25:00:00',
+            '2024-05-06T24:00:01', '2024-05-06T10:60:00', '2024-05-06T10:00:60', '2024-02-30T10:00:00',
+            '2024-05-06T10:00:00+15:00', 'Mon May 06 2024 10:00:00',
+        ])('rejects "%s"', (value) => {
+            expect(() => castAs(value, 'dateTime')).toThrow('Invalid dateTime');
+        });
+
+        it('is the instant in its time zone', () => {
+            expect(castAs('2024-05-06T10:00:00.25+05:30', 'dateTime').toISOString()).toBe('2024-05-06T04:30:00.250Z');
+            expect(castAs('2024-05-06T10:00:00', 'dateTime').getTime()).toBe(new Date(2024, 4, 6, 10).getTime());
+        });
+
+        it('converts to and from xs:date with its time zone', () => {
+            const date = castAs(castAs('2024-05-06T23:30:00-05:00', 'dateTime'), 'date');
+            expect(String(date)).toBe('2024-05-06-05:00');
+            expect(String(castAs(date, 'dateTime'))).toBe('2024-05-06T00:00:00-05:00');
+        });
+
+        it('takes the local time of a JavaScript date', () => {
+            expect(String(castAs(new Date(2024, 4, 6, 10, 0, 5, 250), 'dateTime'))).toBe('2024-05-06T10:00:05.25');
+        });
+    });
+
+    describe('xs:date format', () => {
+        it.each([
+            ['2024-05-06', '2024-05-06'],
+            [' 2024-05-06 ', '2024-05-06'],
+            ['2024-02-29', '2024-02-29'],
+            ['2024-05-06Z', '2024-05-06Z'],
+            ['2024-05-06+00:00', '2024-05-06Z'],
+            ['2024-05-06-00:00', '2024-05-06Z'],
+            ['2024-05-06+05:30', '2024-05-06+05:30'],
+            ['2024-05-06-14:00', '2024-05-06-14:00'],
+            ['0044-03-15', '0044-03-15'],
+            ['-0044-03-15', '-0044-03-15'],
+            ['12024-05-06', '12024-05-06'],
+        ])('casts "%s" to %s', (value, expected) => {
+            expect(String(castAs(value, 'date'))).toBe(expected);
+        });
+
+        it.each([
+            '', '42', '2024', '2024-5-6', '05/06/2024', '2023-02-29', '2024-04-31', '2024-13-01', '2024-00-01',
+            '2024-01-00', '2024-05-06T10:00:00', '2024-05-06+15:00', '2024-05-06+14:30', '02024-05-06',
+        ])('rejects "%s"', (value) => {
+            expect(() => castAs(value, 'date')).toThrow('Invalid date');
+        });
+
+        it('is the start of the day in its time zone', () => {
+            expect(castAs('2024-05-06+05:30', 'date').toISOString()).toBe('2024-05-05T18:30:00.000Z');
+            expect(castAs('2024-05-06', 'date').getTime()).toBe(new Date(2024, 4, 6).getTime());
+        });
+
+        it('is not a dateTime', () => {
+            const date = castAs('2024-05-06', 'date');
+            expect(isInstanceOf(date, 'date')).toBe(true);
+            expect(isInstanceOf(date, 'dateTime')).toBe(false);
+            expect(isInstanceOf(new Date(), 'date')).toBe(false);
+            expect(isInstanceOf(castAs(date, 'dateTime'), 'dateTime')).toBe(true);
         });
     });
 
@@ -249,6 +424,36 @@ describe('Atomic Types', () => {
             expect(time.timezone.sign).toBe('+');
             expect(time.timezone.hours).toBe(5);
             expect(time.timezone.minutes).toBe(30);
+        });
+
+        it.each([
+            ['10:30:45', '10:30:45'],
+            [' 10:30:45Z ', '10:30:45Z'],
+            ['10:30:45-00:00', '10:30:45Z'],
+            ['10:30:45+05:30', '10:30:45+05:30'],
+            ['10:30:05.50', '10:30:05.5'],
+            ['24:00:00', '00:00:00'],
+        ])('should write "%s" as %s', (value, expected) => {
+            expect(String(castAs(value, 'time'))).toBe(expected);
+        });
+
+        it('should cast a dateTime with its time zone', () => {
+            const dateTime = castAs('2024-05-06T23:30:05.5-05:00', 'dateTime');
+            expect(String(castAs(dateTime, 'time'))).toBe('23:30:05.5-05:00');
+            expect(() => castAs(castAs('2024-05-06', 'date'), 'time')).toThrow();
+        });
+
+        it('should cast a plain object', () => {
+            const time = { hours: 9, minutes: 5, seconds: 0, timezone: { sign: '-', hours: 3, minutes: 30 } };
+            expect(String(castAs(time, 'time'))).toBe('09:05:00-03:30');
+        });
+
+        it('should not take a duration for a time', () => {
+            expect(isInstanceOf(castAs('PT1H', 'duration'), 'time')).toBe(false);
+        });
+
+        it.each(['', '24:00:01', '10:60:00', '10:30:60', '10:30:45+15:00'])('should reject "%s"', (value) => {
+            expect(() => castAs(value, 'time')).toThrow('Invalid time');
         });
 
         it('should throw error for invalid time format', () => {

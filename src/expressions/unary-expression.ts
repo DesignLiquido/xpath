@@ -13,6 +13,8 @@
  */
 
 import { XPathContext } from '../context';
+import { typeMismatch } from '../errors';
+import { isNonNumericValue } from '../types';
 import { XPathExpression } from './expression';
 import { getStringValueFromNode } from './node-utils';
 
@@ -49,6 +51,10 @@ export class XPathUnaryExpression extends XPathExpression {
         // Empty sequence returns empty sequence
         if (atomic === null) {
             return null;
+        }
+
+        if (isNonNumericValue(atomic)) {
+            throw typeMismatch('a number', 'a date, time, duration or name', `unary ${this.operator}`);
         }
 
         // Convert to number

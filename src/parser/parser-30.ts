@@ -99,18 +99,26 @@ export class XPath30Parser extends XPath20Parser {
     }
 
     /**
-     * Override parseUnionExpr to insert simple map operator (!) parsing.
-     * Precedence: ! is just above union (|)
+     * In the grammar, `!` can't follow `=>`, `cast as` or `instance of` without parentheses.
+     * It is accepted here, so that `$x => tokenize(',') ! upper-case(.)` works.
      */
-    protected parseUnionExpr(): XPathExpression {
-        let left = this.parseSimpleMapExpr();
+    protected parseIntersectExceptOperand(): XPathExpression {
+        return this.parseSimpleMapExpr(() => this.parseInstanceOfExprInternal());
+    }
 
-        while (this.match('PIPE')) {
-            const right = this.parseSimpleMapExpr();
-            left = new (require('../expressions').XPathUnionExpression)(left, right);
-        }
+    /**
+     * XPath 3.0 inserts the simple map operator (!) here: it applies before
+     * the unary operators and after the path operators.
+     */
+    protected parseValueExpr(): XPathExpression {
+        return this.parseSimpleMapExpr(() => this.parsePathExpr());
+    }
 
-        return left;
+    /**
+     * XPath 3.1 inserts the arrow operator (=>) here.
+     */
+    protected parseCastOperand(): XPathExpression {
+        return this.parseArrowExpr();
     }
 
     /**
@@ -118,12 +126,11 @@ export class XPath30Parser extends XPath20Parser {
      * Syntax: expr ! expr
      * Evaluates left expression, then for each item evaluates right with that item as context.
      */
-    private parseSimpleMapExpr(): XPathExpression {
-        // First parse what would normally be the instance-of level (from XPath 2.0)
-        let left = this.parseInstanceOfExprInternal();
+    private parseSimpleMapExpr(parseOperand: () => XPathExpression): XPathExpression {
+        let left = parseOperand();
 
         while (this.match('SIMPLE_MAP')) {
-            const right = this.parseInstanceOfExprInternal();
+            const right = parseOperand();
             left = new XPathSimpleMapExpression(left, right);
         }
 
@@ -167,7 +174,7 @@ export class XPath30Parser extends XPath20Parser {
      * Internal method to parse castable expression level.
      */
     private parseCastableExprInternal(): XPathExpression {
-        let expr = this.parseArrowExpr();
+        let expr = this.parseCastExpr();
 
         if (this.checkReservedWordInternal('castable')) {
             this.advance();
@@ -185,7 +192,7 @@ export class XPath30Parser extends XPath20Parser {
      * $x => f($y) is equivalent to f($x, $y)
      */
     private parseArrowExpr(): XPathExpression {
-        let left = this.parsePathExpr();
+        let left = this.parseUnaryExpr();
 
         while (this.match('FAT_ARROW')) {
             // Parse function name or variable reference

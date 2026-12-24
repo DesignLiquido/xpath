@@ -4,7 +4,8 @@
  * Reference: https://www.w3.org/TR/xpath-functions/#node-functions
  */
 
-import { XPathContext, XPathResult } from '../context';
+import { XPathContext, XPathResult, hasNonNodeContextItem } from '../context';
+import { typeMismatch } from '../errors';
 import { XPathNode } from '../node';
 
 /**
@@ -142,7 +143,8 @@ export function root(arg: XPathResult, context: XPathContext): XPathNode | null 
  */
 export function string(arg: XPathResult, context: XPathContext): string {
     if (arg === null || arg === undefined) {
-        // With no argument, use context node
+        // With no argument, use the context item
+        if (hasNonNodeContextItem(context)) return String(context.contextItem);
         if (!context.node) return '';
         return getStringValue(context.node);
     }
@@ -165,7 +167,8 @@ export function string(arg: XPathResult, context: XPathContext): string {
  */
 export function number(arg: XPathResult, context: XPathContext): number {
     if (arg === null || arg === undefined) {
-        // With no argument, use context node string value
+        // With no argument, use the context item
+        if (hasNonNodeContextItem(context)) return Number(context.contextItem);
         if (!context.node) return NaN;
         return Number(getStringValue(context.node));
     }
@@ -281,7 +284,7 @@ export function name(arg: XPathResult, context: XPathContext): string {
  * Generates a unique ID for a node that is consistent across multiple invocations.
  */
 export function generateId(arg: XPathResult, context: XPathContext): string {
-    const node = getNode(arg, context);
+    const node: any = getNode(arg, context);
     if (!node) return '';
 
     // Create a WeakMap to store IDs (or use a property on the node itself)
@@ -355,6 +358,9 @@ export function hasChildren(arg: XPathResult, context: XPathContext): boolean {
 
 function getNode(arg: XPathResult, context: XPathContext): XPathNode | null {
     if (arg === null || arg === undefined) {
+        if (arg === undefined && hasNonNodeContextItem(context)) {
+            throw typeMismatch('a node', typeof context.contextItem, 'the context item');
+        }
         return context.node ?? null;
     }
 
@@ -376,7 +382,7 @@ function isNode(value: unknown): value is XPathNode {
 
 function getStringValue(node: XPathNode): string {
     if (node.textContent !== undefined) {
-        return node.textContent;
+        return node.textContent ?? '';
     }
 
     // For element nodes, concatenate all text descendants

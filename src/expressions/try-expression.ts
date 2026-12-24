@@ -231,7 +231,7 @@ export function createTryExpression(
  * Helper to create simple try-catch (return empty on error)
  */
 export function createTryOnly(tryExpression: XPathExpression): TryExpression {
-    return new TryExpression(tryExpression, null);
+    return new TryExpression(tryExpression);
 }
 
 /**

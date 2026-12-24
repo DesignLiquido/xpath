@@ -5,6 +5,20 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
+import { XPathDynamicError } from '../errors';
+import {
+    XPathDateTime,
+    XPathDuration,
+    createXPathDate,
+    createXPathDateTime,
+    createXPathDuration,
+    isXPathDate,
+    isXPathDateTime,
+    parseDuration as parseXPathDuration,
+    parseXPathDate,
+    parseXPathDateTime,
+    utcMidnight,
+} from '../types/datetime-types';
 
 // ============================================================================
 // Current Date/Time Functions
@@ -15,9 +29,8 @@ import { XPathContext, XPathResult } from '../context';
  * Returns the current date and time.
  */
 export function currentDateTime(context: XPathContext): string {
-    const dt = context.currentDateTime ?? new Date();
-    const offset = normalizeTimezone(context.implicitTimezone);
-    return formatDateTime(dt, offset);
+    const offset = getImplicitOffset(context);
+    return formatDateTime(getCurrentTime(context, offset), offset);
 }
 
 /**
@@ -25,9 +38,8 @@ export function currentDateTime(context: XPathContext): string {
  * Returns the current date.
  */
 export function currentDate(context: XPathContext): string {
-    const dt = context.currentDateTime ?? new Date();
-    const offset = normalizeTimezone(context.implicitTimezone);
-    return formatDate(dt, offset);
+    const offset = getImplicitOffset(context);
+    return formatDate(getCurrentTime(context, offset), offset);
 }
 
 /**
@@ -35,9 +47,8 @@ export function currentDate(context: XPathContext): string {
  * Returns the current time.
  */
 export function currentTime(context: XPathContext): string {
-    const dt = context.currentDateTime ?? new Date();
-    const offset = normalizeTimezone(context.implicitTimezone);
-    return formatTime(dt, offset);
+    const offset = getImplicitOffset(context);
+    return formatTime(getCurrentTime(context, offset), offset);
 }
 
 /**
@@ -45,8 +56,19 @@ export function currentTime(context: XPathContext): string {
  * Returns the value of the implicit timezone property from the dynamic context.
  */
 export function implicitTimezone(context: XPathContext): string {
-    const offset = normalizeTimezone(context.implicitTimezone, -new Date().getTimezoneOffset());
-    return formatTimezoneAsDuration(offset);
+    return formatTimezoneAsDuration(getImplicitOffset(context));
+}
+
+/** The implicit time zone in minutes from UTC. It is the local one, unless the context has another. */
+function getImplicitOffset(context?: XPathContext): number {
+    const now = context?.currentDateTime ?? new Date();
+    return normalizeTimezone(context?.implicitTimezone, -now.getTimezoneOffset());
+}
+
+/** A date whose UTC components are those of the current time in the given time zone. */
+function getCurrentTime(context: XPathContext, offset: number): Date {
+    const now = context.currentDateTime ?? new Date();
+    return new Date(now.getTime() + offset * 60000);
 }
 
 // ============================================================================
@@ -58,8 +80,7 @@ export function implicitTimezone(context: XPathContext): string {
  * Returns the year component from a dateTime value.
  */
 export function yearFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getFullYear() : null;
+    return getComponents(arg)?.year ?? null;
 }
 
 /**
@@ -67,8 +88,7 @@ export function yearFromDateTime(arg: XPathResult): number | null {
  * Returns the month component from a dateTime value.
  */
 export function monthFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getMonth() + 1 : null;
+    return getComponents(arg)?.month ?? null;
 }
 
 /**
@@ -76,8 +96,7 @@ export function monthFromDateTime(arg: XPathResult): number | null {
  * Returns the day component from a dateTime value.
  */
 export function dayFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getDate() : null;
+    return getComponents(arg)?.day ?? null;
 }
 
 /**
@@ -85,8 +104,7 @@ export function dayFromDateTime(arg: XPathResult): number | null {
  * Returns the hours component from a dateTime value.
  */
 export function hoursFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getHours() : null;
+    return getComponents(arg)?.hour ?? null;
 }
 
 /**
@@ -94,8 +112,7 @@ export function hoursFromDateTime(arg: XPathResult): number | null {
  * Returns the minutes component from a dateTime value.
  */
 export function minutesFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getMinutes() : null;
+    return getComponents(arg)?.minute ?? null;
 }
 
 /**
@@ -103,8 +120,7 @@ export function minutesFromDateTime(arg: XPathResult): number | null {
  * Returns the seconds component from a dateTime value.
  */
 export function secondsFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getSeconds() + dt.getMilliseconds() / 1000 : null;
+    return getComponents(arg)?.second ?? null;
 }
 
 /**
@@ -285,32 +301,7 @@ export function adjustDateTimeToTimezone(
     timezone?: XPathResult,
     context?: XPathContext
 ): string | null {
-    const str = toString(arg);
-    if (!str) return null;
-
-    const dt = parseDateTime(arg);
-    if (!dt) return null;
-
-    let targetOffset: number;
-    if (timezone === undefined) {
-        // Use implicit timezone from context
-        const normalized = normalizeTimezone(
-            context?.implicitTimezone,
-            -new Date().getTimezoneOffset()
-        );
-        targetOffset = normalized ?? 0;
-    } else if (timezone === null || (Array.isArray(timezone) && timezone.length === 0)) {
-        // Remove timezone - return without timezone component
-        return formatDateTime(dt, undefined, false);
-    } else {
-        targetOffset = parseDurationToMinutes(toString(timezone));
-    }
-
-    // Adjust the date/time
-    const currentOffset = dt.getTimezoneOffset();
-    const adjustedDt = new Date(dt.getTime() + (targetOffset + currentOffset) * 60000);
-
-    return formatDateTime(adjustedDt, targetOffset);
+    return adjustTimezone(arg, timezone, context)?.toString() ?? null;
 }
 
 /**
@@ -323,13 +314,8 @@ export function adjustDateToTimezone(
     timezone?: XPathResult,
     context?: XPathContext
 ): string | null {
-    const result = adjustDateTimeToTimezone(arg, timezone, context);
-    if (!result) return null;
-    // Extract just the date part
-    return (
-        result.substring(0, 10) +
-        (result.includes('+') || result.includes('Z') ? result.slice(-6) : '')
-    );
+    const result = adjustTimezone(arg, timezone, context);
+    return result && createXPathDate(result.year, result.month, result.day, result.timezoneOffset).toString();
 }
 
 /**
@@ -355,6 +341,51 @@ export function adjustTimeToTimezone(
     return result.substring(timeStart);
 }
 
+/**
+ * The date and time at the same instant in another time zone. If it has no time zone, or
+ * if the new one is the empty sequence, only the time zone changes.
+ */
+function adjustTimezone(arg: XPathResult, timezone?: XPathResult, context?: XPathContext): XPathDateTime | null {
+    const value = getComponents(arg);
+    if (!value) return null;
+
+    const { year, month, day, hour, minute, second, timezoneOffset } = value;
+    const targetOffset = getTargetOffset(timezone, context);
+    if (timezoneOffset === undefined || targetOffset === undefined) {
+        return createXPathDateTime(year, month, day, hour, minute, second, targetOffset);
+    }
+
+    const adjusted = utcMidnight(year, month, day);
+    adjusted.setUTCMinutes(hour * 60 + minute + targetOffset - timezoneOffset);
+    return createXPathDateTime(
+        adjusted.getUTCFullYear(),
+        adjusted.getUTCMonth() + 1,
+        adjusted.getUTCDate(),
+        adjusted.getUTCHours(),
+        adjusted.getUTCMinutes(),
+        second,
+        targetOffset
+    );
+}
+
+/** In minutes from UTC, or undefined to remove the time zone. */
+function getTargetOffset(timezone?: XPathResult, context?: XPathContext): number | undefined {
+    if (timezone === undefined) {
+        return getImplicitOffset(context);
+    }
+    if (timezone === null || (Array.isArray(timezone) && timezone.length === 0)) {
+        return undefined;
+    }
+    const minutes = parseDurationToMinutes(toString(timezone));
+    if (Math.abs(minutes) > 14 * 60 || minutes % 1 !== 0) {
+        throw new XPathDynamicError(
+            'FODT0003',
+            `Invalid time zone: ${toString(timezone)}. It must be a number of minutes, from -PT14H to PT14H.`
+        );
+    }
+    return minutes;
+}
+
 // ============================================================================
 // Helper Functions
 // ============================================================================
@@ -371,90 +402,74 @@ function toString(value: XPathResult): string {
     return String(value);
 }
 
-function parseDateTime(value: XPathResult): Date | null {
-    const str = toString(value);
-    if (!str) return null;
-
-    // Try parsing as ISO 8601
-    const dt = new Date(str);
-    if (!isNaN(dt.getTime())) return dt;
-
-    // Try XPath dateTime format: YYYY-MM-DDTHH:MM:SS.sss(+|-)HH:MM
-    const match = str.match(
-        /^(-?\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-]\d{2}:\d{2}))?$/
-    );
-    if (match) {
-        const [, year, month, day, hours, minutes, seconds, ms, tz] = match;
-        const date = new Date(
-            parseInt(year),
-            parseInt(month) - 1,
-            parseInt(day),
-            parseInt(hours),
-            parseInt(minutes),
-            parseInt(seconds),
-            ms ? parseInt(ms.padEnd(3, '0').substring(0, 3)) : 0
-        );
-        return date;
-    }
-
-    // Try date format: YYYY-MM-DD
-    const dateMatch = str.match(/^(-?\d{4})-(\d{2})-(\d{2})(?:Z|([+-]\d{2}:\d{2}))?$/);
-    if (dateMatch) {
-        const [, year, month, day] = dateMatch;
-        return new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-    }
-
-    return null;
+interface DateTimeComponents {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+    /** In minutes from UTC, if there is a time zone. */
+    timezoneOffset?: number;
 }
 
-interface DurationComponents {
-    negative: boolean;
-    years: number;
-    months: number;
-    days: number;
-    hours: number;
-    minutes: number;
-    seconds: number;
-}
+/**
+ * The components of a date or dateTime, or of a string or node with one. They are the ones
+ * written, in their own time zone, so they don't depend on the local one.
+ */
+function getComponents(value: XPathResult): DateTimeComponents | null {
+    const item: any = Array.isArray(value) ? value[0] : value;
+    const date = item instanceof Date ? item : parseDateTime(toString(item));
+    if (!date || isXPathDateTime(date)) {
+        return date as XPathDateTime | null;
+    }
+    if (isXPathDate(date)) {
+        const { year, month, day, timezoneOffset } = date;
+        return { year, month, day, hour: 0, minute: 0, second: 0, timezoneOffset };
+    }
 
-function parseDuration(value: XPathResult): DurationComponents | null {
-    const str = toString(value);
-    if (!str) return null;
-
-    // Duration format: -?P(nY)?(nM)?(nD)?(T(nH)?(nM)?(nS)?)?
-    const match = str.match(
-        /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/
-    );
-    if (!match) return null;
-
+    // Other dates have no time zone of their own.
     return {
-        negative: match[1] === '-',
-        years: parseInt(match[2]) || 0,
-        months: parseInt(match[3]) || 0,
-        days: parseInt(match[4]) || 0,
-        hours: parseInt(match[5]) || 0,
-        minutes: parseInt(match[6]) || 0,
-        seconds: parseFloat(match[7]) || 0,
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        day: date.getDate(),
+        hour: date.getHours(),
+        minute: date.getMinutes(),
+        second: date.getSeconds() + date.getMilliseconds() / 1000,
+        timezoneOffset: -date.getTimezoneOffset(),
     };
 }
 
-function parseDurationToMinutes(duration: string): number {
-    const match = duration.match(/^(-)?PT?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/);
-    if (!match) return 0;
+function parseDateTime(text: string): Date | null {
+    if (!text) return null;
 
-    const sign = match[1] === '-' ? -1 : 1;
-    const hours = parseInt(match[2]) || 0;
-    const minutes = parseInt(match[3]) || 0;
-    const seconds = parseFloat(match[4]) || 0;
+    for (const parse of [parseXPathDateTime, parseXPathDate]) {
+        try {
+            return parse(text);
+        } catch {
+            // It is in another format.
+        }
+    }
 
-    return sign * (hours * 60 + minutes + seconds / 60);
+    const date = new Date(text);
+    return isNaN(date.getTime()) ? null : date;
 }
 
-function formatDateTime(
-    dt: Date,
-    timezoneOffset?: number,
-    includeTimezone: boolean = true
-): string {
+/** The components as in the canonical form: PT36H has 1 day and 12 hours. If it is negative, so are they. */
+function parseDuration(value: XPathResult): XPathDuration | null {
+    try {
+        return parseXPathDuration(parseXPathDuration(toString(value)).toString());
+    } catch {
+        return null;
+    }
+}
+
+function parseDurationToMinutes(duration: string): number {
+    const { order = 0 } = createXPathDuration(parseXPathDuration(duration), 'dayTimeDuration');
+    return order / 60;
+}
+
+function formatDateTime(dt: Date, timezoneOffset?: number): string {
     const year = dt.getUTCFullYear();
     const month = String(dt.getUTCMonth() + 1).padStart(2, '0');
     const day = String(dt.getUTCDate()).padStart(2, '0');
@@ -468,7 +483,7 @@ function formatDateTime(
         result += `.${String(ms).padStart(3, '0')}`;
     }
 
-    if (includeTimezone && timezoneOffset !== undefined) {
+    if (timezoneOffset !== undefined) {
         result += formatTimezoneOffset(timezoneOffset);
     }
 
@@ -533,13 +548,15 @@ function formatTimezoneAsDuration(offsetMinutes: number): string {
     return result;
 }
 
-// Normalize implicit timezone value to minutes. Accepts number or ISO offset string.
-function normalizeTimezone(value?: string | number, fallback?: number): number | undefined {
+// Normalize implicit timezone value to minutes. Accepts a number, an offset (-05:00) or a duration (-PT5H).
+function normalizeTimezone(value: string | number | undefined, fallback: number): number {
     if (value === undefined || value === null) return fallback;
     if (typeof value === 'number' && !isNaN(value)) return value;
 
     const str = String(value).trim();
     if (str === '' || str.toUpperCase() === 'Z') return 0;
+
+    if (/^-?PT(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?$/.test(str)) return parseDurationToMinutes(str);
 
     const match = str.match(/^([+-])(\d{2}):(\d{2})$/);
     if (!match) return fallback;

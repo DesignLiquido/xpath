@@ -247,7 +247,7 @@ function xpathToJs(value: any): any {
 // Serializes XPath values to JSON string representation
 // Internal implementation
 function serializeImpl(value: any, options?: any): string {
-    let opts = { indent: undefined, method: 'json' };
+    let opts: { indent?: number; method: string } = { method: 'json' };
     if (options && isXPathMap(options)) {
         const ind = options['indent'];
         if (typeof ind === 'number') opts.indent = ind;

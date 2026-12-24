@@ -40,6 +40,7 @@ import {
     adjustTimeToTimezone,
 } from '../src/functions/datetime-functions';
 import { createContext } from '../src/context';
+import { castAs } from '../src/types';
 
 describe('XPath Date/Time Functions (XPath 2.0+)', () => {
     // Dummy node for context creation
@@ -68,9 +69,39 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('current-dateTime() uses context datetime', () => {
-            const context = createContext(dummyNode, { currentDateTime: new Date('2020-01-15T10:30:00Z') });
-            const result = currentDateTime(context);
-            expect(result).toContain('2020-01-15');
+            const context = createContext(dummyNode, {
+                currentDateTime: new Date('2020-01-15T10:30:00Z'),
+                implicitTimezone: 'Z',
+            });
+            expect(currentDateTime(context)).toBe('2020-01-15T10:30:00Z');
+        });
+
+        it('the current date and time are in the implicit timezone', () => {
+            const inTimezone = (implicitTimezone: string) => {
+                const context = createContext(dummyNode, {
+                    currentDateTime: new Date('2025-06-15T20:30:45Z'),
+                    implicitTimezone,
+                });
+                return [currentDateTime(context), currentDate(context), currentTime(context)];
+            };
+            expect(inTimezone('+05:30')).toEqual(['2025-06-16T02:00:45+05:30', '2025-06-16+05:30', '02:00:45+05:30']);
+            expect(inTimezone('-08:00')).toEqual(['2025-06-15T12:30:45-08:00', '2025-06-15-08:00', '12:30:45-08:00']);
+            expect(inTimezone('PT5H30M')).toEqual(inTimezone('+05:30'));
+            expect(inTimezone('-PT8H')).toEqual(inTimezone('-08:00'));
+        });
+
+        it('the implicit timezone is the local one by default', () => {
+            // Local times, in January and July because of daylight saving time.
+            for (const month of [0, 6]) {
+                const now = new Date(2025, month, 15, 23, 30, 45);
+                const context = createContext(dummyNode, { currentDateTime: now });
+                const result = currentDateTime(context);
+                expect(result).toMatch(/^2025-0[17]-15T23:30:45(Z|[+-]\d{2}:\d{2})$/);
+                expect(new Date(result).getTime()).toBe(now.getTime());
+                expect(currentDate(context)).toMatch(/^2025-0[17]-15(Z|[+-])/);
+                expect(currentTime(context)).toMatch(/^23:30:45(Z|[+-])/);
+                expect(timezoneFromDateTime(result)).toBe(implicitTimezone(context));
+            }
         });
 
         it('current-date() returns just the date part', () => {
@@ -102,13 +133,13 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         it('implicit-timezone() with positive offset', () => {
             const context = createContext(dummyNode, { implicitTimezone: '+05:30' });
             const result = implicitTimezone(context);
-            expect(result).toBeDefined();
+            expect(result).toBe('PT5H30M');
         });
 
         it('implicit-timezone() with negative offset', () => {
             const context = createContext(dummyNode, { implicitTimezone: '-08:00' });
             const result = implicitTimezone(context);
-            expect(result).toBeDefined();
+            expect(result).toBe('-PT8H');
         });
     });
 
@@ -134,9 +165,9 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('month-from-dateTime() handles all months', () => {
-            // Note: parsing may have timezone effects, test with explicit times
             expect(monthFromDateTime('2025-06-15T14:30:45Z')).toBe(6);
-            expect(monthFromDateTime('2025-12-15T00:00:00Z')).toBe(12);
+            expect(monthFromDateTime('2025-12-31T23:59:59Z')).toBe(12);
+            expect(monthFromDateTime('2025-01-01T00:00:00Z')).toBe(1);
         });
 
         it('day-from-dateTime() extracts day', () => {
@@ -145,25 +176,18 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('day-from-dateTime() handles month boundaries', () => {
-            // Avoid timezone boundary issues by using mid-day times
-            expect(dayFromDateTime('2025-06-15T12:00:00Z')).toBe(15);
-            expect(dayFromDateTime('2025-06-30T12:00:00Z')).toBe(30);
+            expect(dayFromDateTime('2025-06-01T00:00:00Z')).toBe(1);
+            expect(dayFromDateTime('2025-06-30T23:59:59Z')).toBe(30);
         });
 
         it('hours-from-dateTime() extracts hours', () => {
-            // The function may use local timezone, test with a time robust to timezone shifts
             const result = hoursFromDateTime('2025-06-15T14:30:45Z');
-            expect(result).toBeDefined();
-            expect(typeof result).toBe('number');
+            expect(result).toBe(14);
         });
 
         it('hours-from-dateTime() handles hour range', () => {
-            // Test hour extraction with times that are less timezone-sensitive
-            const h1 = hoursFromDateTime('2025-06-15T12:00:00Z');
-            const h2 = hoursFromDateTime('2025-06-15T18:00:00Z');
-            expect(h1).toBeDefined();
-            expect(h2).toBeDefined();
-            expect(typeof h1).toBe('number');
+            expect(hoursFromDateTime('2025-06-15T00:00:00Z')).toBe(0);
+            expect(hoursFromDateTime('2025-06-15T23:00:00-08:00')).toBe(23);
         });
 
         it('minutes-from-dateTime() extracts minutes', () => {
@@ -214,9 +238,9 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('day-from-date() extracts day from date', () => {
-            // Use time to avoid timezone boundary issues
-            const result = dayFromDate('2025-06-15T12:00:00Z');
-            expect(result).toBe(15);
+            expect(dayFromDate('2025-06-15')).toBe(15);
+            expect(dayFromDate('2025-06-15+14:00')).toBe(15);
+            expect(dayFromDate('2025-06-15T12:00:00Z')).toBe(15);
         });
 
         it('timezone-from-date() extracts timezone', () => {
@@ -323,46 +347,71 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('negative duration extraction', () => {
-            // Negative durations don't preserve the negative sign in component extraction
-            const result = yearsFromDuration('-P1Y');
-            expect(result).toBe(1); // Component value is positive
+            expect(yearsFromDuration('-P1Y')).toBe(-1);
+            expect(monthsFromDuration('-P1Y')).toBe(0);
+            expect(secondsFromDuration('-PT1M5.5S')).toBe(-5.5);
+        });
+
+        it('uses the canonical form of the duration', () => {
+            expect([yearsFromDuration('P14M'), monthsFromDuration('P14M')]).toEqual([1, 2]);
+            expect([daysFromDuration('PT36H'), hoursFromDuration('PT36H')]).toEqual([1, 12]);
         });
     });
 
     describe('Timezone Adjustment Functions', () => {
         it('adjust-dateTime-to-timezone() with UTC', () => {
-            const result = adjustDateTimeToTimezone('2025-06-15T14:30:45', 'PT0S');
-            expect(result).toBeDefined();
-            // The function adjusts to UTC, so output may differ
-            expect(result).toContain('2025-06');
+            expect(adjustDateTimeToTimezone('2025-06-15T14:30:45+02:00', 'PT0S')).toBe('2025-06-15T12:30:45Z');
         });
 
         it('adjust-dateTime-to-timezone() converts timezone', () => {
-            const result = adjustDateTimeToTimezone('2025-06-15T14:30:45Z', 'PT5H');
-            expect(result).toBeDefined();
+            expect(adjustDateTimeToTimezone('2025-06-15T14:30:45Z', 'PT5H')).toBe('2025-06-15T19:30:45+05:00');
+            expect(adjustDateTimeToTimezone('2025-06-15T14:30:45.5+05:30', '-PT10H')).toBe(
+                '2025-06-14T23:00:45.5-10:00'
+            );
+            expect(adjustDateTimeToTimezone('2024-12-31T20:00:00Z', 'PT5H')).toBe('2025-01-01T01:00:00+05:00');
+        });
+
+        it('adjust-dateTime-to-timezone() only adds the timezone if there is none', () => {
+            expect(adjustDateTimeToTimezone('2025-06-15T14:30:45', '-PT5H')).toBe('2025-06-15T14:30:45-05:00');
         });
 
         it('adjust-dateTime-to-timezone() with implicit timezone', () => {
-            const result = adjustDateTimeToTimezone('2025-06-15T14:30:45Z', undefined, mockContext);
-            expect(result).toBeDefined();
+            const result = adjustDateTimeToTimezone('2025-06-15T14:30:45+02:00', undefined, mockContext);
+            expect(result).toBe('2025-06-15T12:30:45Z');
         });
 
         it('adjust-dateTime-to-timezone() removes timezone when null', () => {
-            const result = adjustDateTimeToTimezone('2025-06-15T14:30:45Z', null);
-            expect(result).toBeDefined();
+            expect(adjustDateTimeToTimezone('2025-06-15T14:30:45+05:00', null)).toBe('2025-06-15T14:30:45');
+            expect(adjustDateTimeToTimezone('2025-06-15T14:30:45Z', [])).toBe('2025-06-15T14:30:45');
         });
 
         it('adjust-date-to-timezone() adjusts date timezone', () => {
-            const result = adjustDateToTimezone('2025-06-15Z', 'PT0S');
-            expect(result).toBeDefined();
-            expect(result).toContain('2025-06-15');
+            expect(adjustDateToTimezone('2025-06-15Z', 'PT0S')).toBe('2025-06-15Z');
+            expect(adjustDateToTimezone('2025-06-15Z', '-PT5H')).toBe('2025-06-14-05:00');
+            expect(adjustDateToTimezone('2025-06-15', 'PT5H30M')).toBe('2025-06-15+05:30');
+            expect(adjustDateToTimezone('2025-06-15-05:00', null)).toBe('2025-06-15');
         });
 
         it('adjust-time-to-timezone() adjusts time timezone', () => {
-            const result = adjustTimeToTimezone('14:30:45Z', 'PT0S');
-            expect(result).toBeDefined();
-            // The function adjusts times, output may differ
-            expect(result).toContain(':30:45');
+            expect(adjustTimeToTimezone('14:30:45Z', 'PT0S')).toBe('14:30:45Z');
+            expect(adjustTimeToTimezone('14:30:45Z', 'PT10H')).toBe('00:30:45+10:00');
+            expect(adjustTimeToTimezone('14:30:45', '-PT5H')).toBe('14:30:45-05:00');
+            expect(adjustTimeToTimezone('14:30:45-05:00', null)).toBe('14:30:45');
+        });
+
+        it('the adjust functions accept date and time values', () => {
+            expect(adjustDateTimeToTimezone(castAs('2025-06-15T14:30:45Z', 'dateTime'), 'PT5H')).toBe(
+                '2025-06-15T19:30:45+05:00'
+            );
+            expect(adjustDateToTimezone(castAs('2025-06-15Z', 'date'), '-PT5H')).toBe('2025-06-14-05:00');
+            expect(adjustTimeToTimezone(castAs('14:30:45Z', 'time'), 'PT5H')).toBe('19:30:45+05:00');
+        });
+
+        it('the timezone must be a number of minutes, up to 14 hours', () => {
+            expect(adjustTimeToTimezone('12:00:00Z', '-PT14H')).toBe('22:00:00-14:00');
+            for (const timezone of ['PT14H1M', '-P1D', 'PT30S']) {
+                expect(() => adjustTimeToTimezone('12:00:00Z', timezone)).toThrow('Invalid time zone');
+            }
         });
 
         it('adjust-date-to-timezone() returns null for empty sequence', () => {
@@ -399,7 +448,7 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
 
         it('negative duration handling', () => {
             const result = yearsFromDuration('-P2Y');
-            expect(result).toBe(2); // Component value is positive
+            expect(result).toBe(-2);
         });
 
         it('zero duration', () => {
@@ -472,8 +521,8 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
             const date1 = new Date('2020-01-01T00:00:00Z');
             const date2 = new Date('2025-12-31T23:59:59Z');
 
-            const context1 = createContext(dummyNode, { currentDateTime: date1 });
-            const context2 = createContext(dummyNode, { currentDateTime: date2 });
+            const context1 = createContext(dummyNode, { currentDateTime: date1, implicitTimezone: 'Z' });
+            const context2 = createContext(dummyNode, { currentDateTime: date2, implicitTimezone: 'Z' });
 
             const result1 = yearFromDateTime(currentDateTime(context1));
             const result2 = yearFromDateTime(currentDateTime(context2));
@@ -526,5 +575,31 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
             const result = timezoneFromDateTime('2025-06-15T14:30:45');
             expect(result).toBeNull();
         });
+    });
+});
+
+describe('Components of an xs:date value', () => {
+    it('are those of the date as written', () => {
+        for (const value of ['2024-05-06', '2024-05-06Z', '2024-05-06+14:00']) {
+            const date = castAs(value, 'date');
+            expect([yearFromDate(date), monthFromDate(date), dayFromDate(date)]).toEqual([2024, 5, 6]);
+        }
+    });
+});
+
+describe('Components of an xs:dateTime value', () => {
+    it('are those of the time as written', () => {
+        const value = castAs('2024-05-06T23:15:05.5-05:00', 'dateTime');
+        expect([yearFromDateTime(value), monthFromDateTime(value), dayFromDateTime(value)]).toEqual([2024, 5, 6]);
+        expect([hoursFromDateTime(value), minutesFromDateTime(value), secondsFromDateTime(value)]).toEqual([23, 15, 5.5]);
+        expect(timezoneFromDateTime(value)).toBe('-PT5H');
+    });
+});
+
+describe('Components of an xs:time value', () => {
+    it('are those of the time as written', () => {
+        const value = castAs('23:15:05.5-05:00', 'time');
+        expect([hoursFromTime(value), minutesFromTime(value), secondsFromTime(value)]).toEqual([23, 15, 5.5]);
+        expect(timezoneFromTime(value)).toBe('-PT5H');
     });
 });

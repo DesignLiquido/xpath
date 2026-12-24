@@ -6,6 +6,7 @@ import {
     XPathInstanceOfExpression,
     XPathQuantifiedExpression,
     XPathTreatExpression,
+    XPathUnaryExpression,
     XPathUnionExpression,
     XPathVariableReference,
     RangeExpression,
@@ -13,9 +14,18 @@ import {
     XPathLocationPath,
     XPathPathOperatorExpression,
     XPathStep,
+    ValueComparisonExpression,
+    ValueComparisonOperator,
+    NodeComparisonExpression,
+    IntersectExpression,
+    ExceptExpression,
+    ArithmeticOperator,
+    XPathArithmeticExpression,
+    XPathCastExpression,
 } from '../expressions';
 import { XPathToken } from '../lexer/token';
 import {
+    AtomicType,
     ITEM_TYPE,
     OccurrenceIndicator,
     SequenceType,
@@ -26,6 +36,8 @@ import {
 } from '../types';
 import { XPathBaseParserOptions } from '../xslt-extensions';
 import { XPathBaseParser } from './base-parser';
+
+const VALUE_COMPARISON_OPERATORS = ['eq', 'ne', 'lt', 'le', 'gt', 'ge'];
 
 export class XPath20Parser extends XPathBaseParser {
     constructor(options?: XPathBaseParserOptions) {
@@ -68,6 +80,29 @@ export class XPath20Parser extends XPathBaseParser {
     }
 
     /**
+     * ComparisonExpr: XPath 2.0 adds the value comparisons (eq, ne, lt, le, gt, ge)
+     * and the node comparison `is`.
+     *
+     * Their names are not reserved: an element can be called `lt`. They are operators
+     * only here, after an operand, where a name can't be anything else.
+     */
+    protected parseRelationalExpr(): XPathExpression {
+        const left = super.parseRelationalExpr();
+
+        if (this.matchOperatorName('is')) {
+            return new NodeComparisonExpression(left, 'is', this.parseAdditiveExpr());
+        }
+
+        if (!this.check('IDENTIFIER') || !VALUE_COMPARISON_OPERATORS.includes(this.peek().lexeme)) {
+            return left;
+        }
+
+        // Comparisons are not associative: `a eq b eq c` is a syntax error.
+        const operator = this.advance().lexeme as ValueComparisonOperator;
+        return new ValueComparisonExpression(left, operator, this.parseAdditiveExpr());
+    }
+
+    /**
      * PathExpr: in XPath 2.0 a step can be any filter expression, not only
      * an axis step, as in `a/string()` or `$x/(b | c)`. The base parser
      * stops a location path before such a step (see
@@ -107,15 +142,64 @@ export class XPath20Parser extends XPathBaseParser {
         return isAxisStep;
     }
 
-    protected parseUnionExpr(): XPathExpression {
-        let left = this.parseInstanceOfExpr();
+    /**
+     * Consumes the current token if it is one of the given operator names. They are
+     * not reserved: call this only after an operand, where a name can't be anything else.
+     * @returns The operator name, or null if the token is something else.
+     */
+    private matchOperatorName(...names: string[]): string | null {
+        if ((this.check('IDENTIFIER') || this.check('OPERATOR')) && names.includes(this.peek().lexeme)) {
+            return this.advance().lexeme;
+        }
+        return null;
+    }
 
-        while (this.match('PIPE')) {
-            const right = this.parseInstanceOfExpr();
-            left = new XPathUnionExpression(left, right);
+    /**
+     * MultiplicativeExpr: XPath 2.0 adds `idiv`. Its operands are union expressions,
+     * because the unary operators moved below `cast as` (see parseUnaryExpr).
+     */
+    protected parseMultiplicativeExpr(): XPathExpression {
+        let left = this.parseUnionExpr();
+
+        while (true) {
+            const operator = this.match('ASTERISK') ? '*' : this.matchOperatorName('div', 'idiv', 'mod');
+            if (!operator) {
+                return left;
+            }
+            left = new XPathArithmeticExpression(left, this.parseUnionExpr(), operator as ArithmeticOperator);
+        }
+    }
+
+    protected parseUnionExpr(): XPathExpression {
+        let left = this.parseIntersectExceptExpr();
+
+        while (this.match('PIPE') || this.matchOperatorName('union')) {
+            left = new XPathUnionExpression(left, this.parseIntersectExceptExpr());
         }
 
         return left;
+    }
+
+    /**
+     * IntersectExceptExpr ::= InstanceofExpr (("intersect" | "except") InstanceofExpr)*
+     */
+    private parseIntersectExceptExpr(): XPathExpression {
+        let left = this.parseIntersectExceptOperand();
+
+        while (true) {
+            const operator = this.matchOperatorName('intersect', 'except');
+            if (!operator) {
+                return left;
+            }
+            const right = this.parseIntersectExceptOperand();
+            left = operator === 'intersect'
+                ? new IntersectExpression(left, right)
+                : new ExceptExpression(left, right);
+        }
+    }
+
+    protected parseIntersectExceptOperand(): XPathExpression {
+        return this.parseInstanceOfExpr();
     }
 
     protected parsePrimaryExpr(): XPathExpression {
@@ -161,7 +245,7 @@ export class XPath20Parser extends XPathBaseParser {
     }
 
     private parseCastableExpr(): XPathExpression {
-        let expr = this.parsePathExpr();
+        let expr = this.parseCastExpr();
 
         if (this.checkReservedWord('castable')) {
             this.advance();
@@ -171,6 +255,46 @@ export class XPath20Parser extends XPathBaseParser {
         }
 
         return expr;
+    }
+
+    /**
+     * CastExpr ::= operand ("cast" "as" AtomicType "?"?)?
+     */
+    protected parseCastExpr(): XPathExpression {
+        const expr = this.parseCastOperand();
+
+        if (!this.checkReservedWord('cast')) {
+            return expr;
+        }
+
+        this.advance();
+        this.consumeReservedWord('as', "Expected 'as' after 'cast'");
+        // Only `?` can follow the type here: in `$x cast as xs:integer * 2`, the `*` multiplies.
+        const type = this.parseAtomicType();
+        return new XPathCastExpression(expr, type, this.match('QUESTION'));
+    }
+
+    protected parseCastOperand(): XPathExpression {
+        return this.parseUnaryExpr();
+    }
+
+    /**
+     * UnaryExpr ::= ("-" | "+")* ValueExpr
+     *
+     * In XPath 1.0 the minus applies after the union operator. Since XPath 2.0 it applies
+     * before every operator except those in ValueExpr: `-1 cast as xs:string` casts -1.
+     */
+    protected parseUnaryExpr(): XPathExpression {
+        if (this.match('MINUS', 'PLUS')) {
+            const operator = this.previous().type === 'MINUS' ? '-' : '+';
+            return new XPathUnaryExpression(operator, this.parseUnaryExpr());
+        }
+
+        return this.parseValueExpr();
+    }
+
+    protected parseValueExpr(): XPathExpression {
+        return this.parsePathExpr();
     }
 
     private parseIfExpr(): XPathExpression {
@@ -303,16 +427,18 @@ export class XPath20Parser extends XPathBaseParser {
             return createItemSequenceType(arrayItemType, occurrence);
         }
 
-        const qname = this.parseQName();
+        const atomicType = this.parseAtomicType();
         const occurrence = this.parseOccurrenceIndicator();
+        return createAtomicSequenceType(atomicType, occurrence);
+    }
 
-        const localName = this.stripPrefix(qname);
-        const atomicType = getAtomicType(localName);
+    private parseAtomicType(): AtomicType {
+        const qname = this.parseQName();
+        const atomicType = getAtomicType(this.stripPrefix(qname));
         if (!atomicType) {
             throw new Error(`Unknown atomic type: ${qname}`);
         }
-
-        return createAtomicSequenceType(atomicType, occurrence);
+        return atomicType;
     }
 
     /**

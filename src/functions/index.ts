@@ -9,6 +9,7 @@ export * from './string-functions';
 export * from './numeric-functions';
 export * from './sequence-functions';
 export * from './datetime-functions';
+export * from './date-formatting';
 export * from './node-functions';
 export * from './qname-functions';
 export * from './uri-functions';

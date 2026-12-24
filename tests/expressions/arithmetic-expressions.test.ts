@@ -8,6 +8,7 @@ import { XPathContext } from '../../src/context';
 import { XPathArithmeticExpression } from '../../src/expressions/arithmetic-expression';
 import { XPathUnaryExpression } from '../../src/expressions/unary-expression';
 import { XPathExpression } from '../../src/expressions/expression';
+import { castAs } from '../../src/types';
 
 /**
  * Test helper - creates literal expressions for testing
@@ -252,7 +253,7 @@ describe('XPath 2.0 Arithmetic Expressions (Phase 2.4)', () => {
                     new LiteralExpression(0),
                     'idiv'
                 );
-                expect(() => expr.evaluate(mockContext)).toThrow('XPDY0002');
+                expect(() => expr.evaluate(mockContext)).toThrow('Division by zero');
             });
 
             it('should handle zero divided by number', () => {
@@ -551,6 +552,44 @@ describe('XPath 2.0 Arithmetic Expressions (Phase 2.4)', () => {
             const mult = new XPathArithmeticExpression(add, new LiteralExpression(2), '*');
             const expr = new XPathArithmeticExpression(mult, new LiteralExpression(3), '-');
             expect(expr.evaluate(mockContext)).toBe(27);
+        });
+    });
+
+    describe('Dates, times and durations', () => {
+        const calculate = (left: any, operator: any, right: any) =>
+            String(
+                new XPathArithmeticExpression(
+                    new LiteralExpression(left),
+                    new LiteralExpression(right),
+                    operator
+                ).evaluate(mockContext)
+            );
+
+        it('should count days of 24 hours, whatever the clocks do in local time', () => {
+            const start = castAs('2024-01-01', 'date');
+            for (let days = 1; days <= 366; days++) {
+                const duration = castAs(`P${days}D`, 'dayTimeDuration');
+                const end = castAs(calculate(start, '+', duration), 'date');
+                expect(calculate(end, '-', start)).toBe(`P${days}D`);
+                expect(calculate(end, '-', duration)).toBe('2024-01-01');
+            }
+        });
+
+        it('should work with years before 100 and before our era', () => {
+            const month = castAs('P1M', 'yearMonthDuration');
+            expect(calculate(castAs('0050-12-31', 'date'), '+', month)).toBe('0051-01-31');
+            expect(calculate(castAs('-0044-12-15', 'date'), '+', month)).toBe('-0043-01-15');
+        });
+
+        it('should take a JavaScript date for a dateTime in local time', () => {
+            const day = castAs('P1D', 'dayTimeDuration');
+            expect(calculate(new Date(2024, 4, 6, 10), '+', day)).toBe('2024-05-07T10:00:00');
+        });
+
+        it('should reject results that are too large', () => {
+            const years = castAs('P999999Y', 'yearMonthDuration');
+            expect(() => calculate(castAs('2024-05-06', 'date'), '+', years)).toThrow('FODT0001');
+            expect(() => calculate(years, '*', Infinity)).toThrow('FODT0002');
         });
     });
 });

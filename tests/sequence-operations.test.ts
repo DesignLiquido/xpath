@@ -370,6 +370,18 @@ describe('XPath 2.0 Sequences & Operators (Phase 2.1)', () => {
             });
         });
 
+        test('intersect and except tell apart nodes with the same name and no __id, in document order', () => {
+            const parent: any = { nodeType: 1, nodeName: 'p', parentNode: null };
+            const [a, b, c] = [1, 2, 3].map(() => ({ nodeType: 1, nodeName: 'x', parentNode: parent }));
+            parent.childNodes = [a, b, c];
+            const nodes = new LiteralExpression([c, b, a]);
+
+            const intersection = new IntersectExpression(nodes, new LiteralExpression([a, c]));
+            expect(intersection.evaluate(mockContext).map((n: any) => [a, b, c].indexOf(n))).toEqual([0, 2]);
+            const difference = new ExceptExpression(nodes, new LiteralExpression([b]));
+            expect(difference.evaluate(mockContext).map((n: any) => [a, b, c].indexOf(n))).toEqual([0, 2]);
+        });
+
         describe('IntersectExpression', () => {
             test('should return nodes present in both sequences', () => {
                 const node1 = createTestNode('node1');

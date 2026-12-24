@@ -80,9 +80,8 @@ export class BooleanTypeImpl extends AtomicTypeImpl {
             throw new Error(`Cannot cast "${value}" to xs:boolean`);
         }
         if (typeof value === 'number') {
-            if (value === 0) return false;
-            if (value === 1) return true;
-            throw new Error(`Cannot cast ${value} to xs:boolean`);
+            // Only strings are limited to 0 and 1.
+            return value !== 0 && !isNaN(value);
         }
         throw new Error(`Cannot cast ${typeof value} to xs:boolean`);
     }

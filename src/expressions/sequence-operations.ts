@@ -17,6 +17,7 @@
 import { XPathExpression } from './expression';
 import { XPathContext } from '../context';
 import { isXPathNode, getNodeId, flattenSequence } from './sequence-construction';
+import { sortInDocumentOrder } from './document-order';
 
 /**
  * Internal node representation with metadata
@@ -105,6 +106,13 @@ export class UnionExpression extends XPathExpression {
 }
 
 /**
+ * What identifies a node: its `__id` if it has one, or the object itself.
+ */
+function getNodeIdentity(node: any): any {
+    return node.__id || node;
+}
+
+/**
  * IntersectExpression - returns nodes that appear in both sequences
  * Syntax: expr1 intersect expr2
  *
@@ -138,45 +146,18 @@ export class IntersectExpression extends XPathExpression {
         const intersection = this.findIntersection(result1, result2);
 
         // Remove duplicates and sort in document order
-        return this.sortInDocumentOrder(this.deduplicateNodes(intersection));
+        return sortInDocumentOrder(Array.from(new Set(intersection)));
     }
 
     private findIntersection(seq1: any[], seq2: any[]): any[] {
         // Create a set of identifiers from seq2 for fast lookup
-        const id2Set = new Set<string>();
+        const id2Set = new Set<any>();
         for (const node of seq2) {
-            id2Set.add(this.getNodeIdentifier(node));
+            id2Set.add(getNodeIdentity(node));
         }
 
         // Return nodes from seq1 that are in seq2
-        return seq1.filter((node) => id2Set.has(this.getNodeIdentifier(node)));
-    }
-
-    private getNodeIdentifier(node: any): string {
-        if (node.__id) {
-            return node.__id;
-        }
-        return getNodeId(node);
-    }
-
-    private deduplicateNodes(nodes: any[]): any[] {
-        const seen = new Set<string>();
-        const result: any[] = [];
-
-        for (const node of nodes) {
-            const id = this.getNodeIdentifier(node);
-            if (!seen.has(id)) {
-                seen.add(id);
-                result.push(node);
-            }
-        }
-
-        return result;
-    }
-
-    private sortInDocumentOrder(nodes: any[]): any[] {
-        // For now, maintain insertion order
-        return nodes;
+        return seq1.filter((node) => id2Set.has(getNodeIdentity(node)));
     }
 
     toString(): string {
@@ -219,45 +200,18 @@ export class ExceptExpression extends XPathExpression {
         const difference = this.findDifference(result1, result2);
 
         // Remove duplicates and sort in document order
-        return this.sortInDocumentOrder(this.deduplicateNodes(difference));
+        return sortInDocumentOrder(Array.from(new Set(difference)));
     }
 
     private findDifference(seq1: any[], seq2: any[]): any[] {
         // Create a set of identifiers from seq2
-        const id2Set = new Set<string>();
+        const id2Set = new Set<any>();
         for (const node of seq2) {
-            id2Set.add(this.getNodeIdentifier(node));
+            id2Set.add(getNodeIdentity(node));
         }
 
         // Return nodes from seq1 that are not in seq2
-        return seq1.filter((node) => !id2Set.has(this.getNodeIdentifier(node)));
-    }
-
-    private getNodeIdentifier(node: any): string {
-        if (node.__id) {
-            return node.__id;
-        }
-        return getNodeId(node);
-    }
-
-    private deduplicateNodes(nodes: any[]): any[] {
-        const seen = new Set<string>();
-        const result: any[] = [];
-
-        for (const node of nodes) {
-            const id = this.getNodeIdentifier(node);
-            if (!seen.has(id)) {
-                seen.add(id);
-                result.push(node);
-            }
-        }
-
-        return result;
-    }
-
-    private sortInDocumentOrder(nodes: any[]): any[] {
-        // For now, maintain insertion order
-        return nodes;
+        return seq1.filter((node) => !id2Set.has(getNodeIdentity(node)));
     }
 
     toString(): string {
@@ -279,7 +233,7 @@ export function isValidNodeSequence(value: any): boolean {
     }
 
     // All items must be nodes
-    return value.every((item) => isXPathNode(item));
+    return value.every((item: any) => isXPathNode(item));
 }
 
 /**

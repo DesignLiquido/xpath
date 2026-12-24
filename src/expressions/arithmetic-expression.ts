@@ -2,7 +2,8 @@
  * XPath 2.0 Arithmetic Expressions (Section 3.4)
  * https://www.w3.org/TR/xpath20/#id-arithmetic
  *
- * Arithmetic operators work on numeric values:
+ * Arithmetic operators work on numeric values, and on dates, times and durations
+ * (see types/datetime-arithmetic.ts):
  * 1. Binary operators: `+`, `-`, `*`, `div`, `idiv`, `mod`
  * 2. Unary operators: `+expr`, `-expr`
  *
@@ -14,11 +15,13 @@
  *
  * Division by zero:
  * - `div` returns INF or -INF
- * - `idiv` raises XPDY0002 error
+ * - `idiv` raises FOAR0001 error
  * - `mod` by 0 raises XPDY0002 error
  */
 
 import { XPathContext } from '../context';
+import { divisionByZero, XPathDynamicError } from '../errors';
+import { calculateWithDates, isNonNumericValue } from '../types';
 import { XPathExpression } from './expression';
 import { getStringValueFromNode } from './node-utils';
 
@@ -55,7 +58,7 @@ export class XPathArithmeticExpression extends XPathExpression {
         this.operator = operator;
     }
 
-    evaluate(context: XPathContext): number | null {
+    evaluate(context: XPathContext): any {
         // Evaluate both operands
         const leftValue = this.left.evaluate(context);
         const rightValue = this.right.evaluate(context);
@@ -67,6 +70,10 @@ export class XPathArithmeticExpression extends XPathExpression {
         // In XPath 2.0, empty sequence returns empty sequence (null)
         if (leftAtomic === null || rightAtomic === null) {
             return null;
+        }
+
+        if (isNonNumericValue(leftAtomic) || isNonNumericValue(rightAtomic)) {
+            return calculateWithDates(leftAtomic, rightAtomic, this.operator, (value) => this.toNumber(value));
         }
 
         // Convert to numbers
@@ -85,9 +92,12 @@ export class XPathArithmeticExpression extends XPathExpression {
                 return leftNum / rightNum; // Allows Infinity
             case 'idiv':
                 if (rightNum === 0) {
-                    throw new Error('XPDY0002: Integer division by zero');
+                    throw divisionByZero();
                 }
-                return Math.trunc(leftNum / rightNum);
+                if (isNaN(leftNum) || isNaN(rightNum) || !isFinite(leftNum)) {
+                    throw new XPathDynamicError('FOAR0002', `Cannot calculate ${leftNum} idiv ${rightNum}`);
+                }
+                return Math.trunc(leftNum / rightNum) + 0; // An integer has no negative zero
             case 'mod':
                 if (rightNum === 0) {
                     throw new Error('XPDY0002: Modulo by zero');

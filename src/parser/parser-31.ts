@@ -262,8 +262,9 @@ export class XPath31Parser extends XPath30Parser {
 
     /**
      * Parse a lookup expression: ?key, ?1, ?(expr), ?*
+     * @param baseExpr What to look in, or null for the context item.
      */
-    private parseLookupExpr(baseExpr: XPathExpression): XPathExpression {
+    private parseLookupExpr(baseExpr: XPathExpression | null): XPathExpression {
         this.consume('QUESTION', 'Expected ? for lookup operator');
 
         let keySpecifier: KeySpecifier;
