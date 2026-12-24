@@ -26,9 +26,15 @@ describe('XPath 2.0 Constructor Functions (Phase 4.5)', () => {
         expect(() => expr.evaluate(ctx)).toThrow('FORG0001');
     });
 
-    it('throws on empty sequence input', () => {
-        const expr = new XPathFunctionCall('xs:int', [new LiteralExpression([])]);
-        expect(() => expr.evaluate(ctx)).toThrow('XPTY0004');
+    it.each(['xs:int', 'xs:string', 'xs:boolean', 'xs:date'])('%s gives the empty sequence for an empty argument', (name) => {
+        for (const empty of [[], null, undefined]) {
+            expect(new XPathFunctionCall(name, [new LiteralExpression(empty)]).evaluate(ctx)).toEqual([]);
+            expect(getBuiltInFunction(name)!(ctx, empty)).toEqual([]);
+        }
+    });
+
+    it('throws without an argument', () => {
+        expect(() => new XPathFunctionCall('xs:int', []).evaluate(ctx)).toThrow('xs:int');
     });
 
     it('throws on multiple items', () => {

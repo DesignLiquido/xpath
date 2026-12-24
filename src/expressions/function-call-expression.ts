@@ -66,8 +66,13 @@ const toNumberValue = (arg: any): number => {
 };
 
 /** Casts the argument of a constructor function called by reference, as in `xs:integer#1`. */
-const castArgument = (arg: any, typeName: string): any =>
-    castAs(atomizeItem(Array.isArray(arg) && arg.length === 1 ? arg[0] : arg), typeName);
+const castArgument = (arg: any, typeName: string): any => {
+    const item = Array.isArray(arg) && arg.length === 1 ? arg[0] : arg;
+    if (item === null || item === undefined || (Array.isArray(item) && item.length === 0)) {
+        return [];
+    }
+    return castAs(atomizeItem(item), typeName);
+};
 
 /**
  * Built-in function registry for XPath 2.0+ functions and for XPath 3.0
@@ -596,12 +601,9 @@ export class XPathFunctionCall extends XPathExpression {
 
             const raw = evaluatedArgs[0];
             if (Array.isArray(raw)) {
+                // The parameter type is `xs:anyAtomicType?`: empty gives empty.
                 if (raw.length === 0) {
-                    throw typeMismatch(
-                        'single item',
-                        'empty sequence',
-                        `constructor function ${this.name}`
-                    );
+                    return [];
                 }
                 if (raw.length !== 1) {
                     throw typeMismatch(
@@ -614,11 +616,7 @@ export class XPathFunctionCall extends XPathExpression {
             }
 
             if (raw === undefined || raw === null) {
-                throw typeMismatch(
-                    'single item',
-                    'empty sequence',
-                    `constructor function ${this.name}`
-                );
+                return [];
             }
 
             return this.castConstructorValue(constructorType, raw);
