@@ -155,7 +155,8 @@ describe('Atomic Types', () => {
             expect(castAs(123.999, 'integer')).toBe(123);
             expect(castAs(-123.456, 'integer')).toBe(-123);
             expect(castAs('123', 'integer')).toBe(123);
-            expect(castAs('123.456', 'integer')).toBe(123);
+            expect(castAs(' +123 ', 'integer')).toBe(123);
+            expect(castAs('-0123', 'integer')).toBe(-123);
         });
 
         it('should cast boolean values', () => {
@@ -165,6 +166,10 @@ describe('Atomic Types', () => {
 
         it('should throw error for special values', () => {
             expect(() => castAs(Infinity, 'integer')).toThrow();
+            for (const value of ['123.456', '5.0', '5.', '1e3', '', '-']) {
+                expect(() => castAs(value, 'integer')).toThrow('to xs:integer');
+                expect(() => castAs(value, 'int')).toThrow('to xs:integer');
+            }
             expect(() => castAs(NaN, 'integer')).toThrow();
         });
     });

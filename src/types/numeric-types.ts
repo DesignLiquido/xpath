@@ -110,6 +110,10 @@ export class IntegerTypeImpl extends AtomicTypeImpl {
     }
 
     cast(value: any): number {
+        // Numbers lose their decimals, but a string must be an integer already.
+        if (typeof value === 'string' && !/^[+-]?\d+$/.test(value.trim())) {
+            throw new Error(`Cannot cast "${value}" to xs:integer`);
+        }
         const num = this.baseType!.cast(value);
         const intVal = Math.trunc(num);
         if (!isFinite(intVal)) throw new Error(`Cannot cast ${value} to xs:integer`);
