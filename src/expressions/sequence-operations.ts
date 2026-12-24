@@ -233,7 +233,7 @@ export function isValidNodeSequence(value: any): boolean {
     }
 
     // All items must be nodes
-    return value.every((item) => isXPathNode(item));
+    return value.every((item: any) => isXPathNode(item));
 }
 
 /**

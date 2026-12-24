@@ -187,9 +187,9 @@ function buildReservedWords(version: XPathVersion): ReservedWordMap {
  * ```
  */
 export class XPathLexer {
-    expression: string;
-    current: number;
-    tokens: XPathToken[];
+    expression: string = '';
+    current: number = 0;
+    tokens: XPathToken[] = [];
     private additionalFunctions?: Set<string>;
     private readonly reservedWords: ReservedWordMap;
     private readonly version: XPathVersion;

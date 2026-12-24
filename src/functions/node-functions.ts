@@ -284,7 +284,7 @@ export function name(arg: XPathResult, context: XPathContext): string {
  * Generates a unique ID for a node that is consistent across multiple invocations.
  */
 export function generateId(arg: XPathResult, context: XPathContext): string {
-    const node = getNode(arg, context);
+    const node: any = getNode(arg, context);
     if (!node) return '';
 
     // Create a WeakMap to store IDs (or use a property on the node itself)
@@ -382,7 +382,7 @@ function isNode(value: unknown): value is XPathNode {
 
 function getStringValue(node: XPathNode): string {
     if (node.textContent !== undefined) {
-        return node.textContent;
+        return node.textContent ?? '';
     }
 
     // For element nodes, concatenate all text descendants
