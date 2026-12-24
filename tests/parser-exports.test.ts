@@ -9,6 +9,7 @@ import {
     XPathParser,
     createXPathParser,
 } from '../src/parser';
+import { XPathUnaryExpression } from '../src/expressions';
 import { XPathLexer } from '../src/lexer';
 
 describe('Parser exports', () => {
@@ -94,6 +95,36 @@ describe('Parser exports', () => {
             expect(evaluate('() cast as xs:integer?')).toEqual([]);
             expect(() => evaluate('() cast as xs:integer')).toThrow('a single item');
             expect(() => evaluate("'12abc' cast as xs:integer")).toThrow('Cannot cast "12abc" to xs:integer');
+        });
+
+        it.each(['2.0', '3.0', '3.1'] as const)('applies unary operators before other operators in %s', (version) => {
+            const evaluate = (expression: string) =>
+                createXPathParser(version).parse(new XPathLexer(version).scan(expression)).evaluate({});
+            expect(evaluate('-1 instance of xs:integer')).toBe(true);
+            expect(evaluate('-1 treat as xs:integer')).toBe(-1);
+            expect(evaluate("-1 castable as xs:string")).toBe(true);
+            expect(evaluate('-1 cast as xs:string')).toBe('-1');
+            expect(evaluate('- -1')).toBe(1);
+            expect(evaluate('+5')).toBe(5);
+            expect(evaluate('2 - -1')).toBe(3);
+            expect(evaluate('2 * -3')).toBe(-6);
+            expect(evaluate('-7 idiv 2')).toBe(-3);
+            expect(evaluate('-1 + 3')).toBe(2);
+        });
+
+        it.each(['3.0', '3.1'] as const)('applies the simple map before unary operators in %s', (version) => {
+            const evaluate = (expression: string) =>
+                createXPathParser(version).parse(new XPathLexer(version).scan(expression)).evaluate({});
+            // (-2) ! (. * .) would be 4.
+            expect(evaluate('-2 ! (. * .)')).toBe(-4);
+            expect(evaluate('(1, 2) ! (. + 1) instance of xs:integer+')).toBe(true);
+            // Not in the grammar, but accepted.
+            expect(evaluate('4 cast as xs:integer ! (. + 1)')).toEqual([5]);
+        });
+
+        it('applies the minus after the union in 1.0', () => {
+            const ast = new XPath10Parser().parse(new XPathLexer('1.0').scan('-a | b'));
+            expect(ast).toBeInstanceOf(XPathUnaryExpression);
         });
 
         it('does not parse value comparisons in 1.0', () => {

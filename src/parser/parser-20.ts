@@ -6,6 +6,7 @@ import {
     XPathInstanceOfExpression,
     XPathQuantifiedExpression,
     XPathTreatExpression,
+    XPathUnaryExpression,
     XPathUnionExpression,
     XPathVariableReference,
     RangeExpression,
@@ -154,17 +155,18 @@ export class XPath20Parser extends XPathBaseParser {
     }
 
     /**
-     * MultiplicativeExpr: XPath 2.0 adds `idiv`.
+     * MultiplicativeExpr: XPath 2.0 adds `idiv`. Its operands are union expressions,
+     * because the unary operators moved below `cast as` (see parseUnaryExpr).
      */
     protected parseMultiplicativeExpr(): XPathExpression {
-        let left = this.parseUnaryExpr();
+        let left = this.parseUnionExpr();
 
         while (true) {
             const operator = this.match('ASTERISK') ? '*' : this.matchOperatorName('div', 'idiv', 'mod');
             if (!operator) {
                 return left;
             }
-            left = new XPathArithmeticExpression(left, this.parseUnaryExpr(), operator as ArithmeticOperator);
+            left = new XPathArithmeticExpression(left, this.parseUnionExpr(), operator as ArithmeticOperator);
         }
     }
 
@@ -273,6 +275,25 @@ export class XPath20Parser extends XPathBaseParser {
     }
 
     protected parseCastOperand(): XPathExpression {
+        return this.parseUnaryExpr();
+    }
+
+    /**
+     * UnaryExpr ::= ("-" | "+")* ValueExpr
+     *
+     * In XPath 1.0 the minus applies after the union operator. Since XPath 2.0 it applies
+     * before every operator except those in ValueExpr: `-1 cast as xs:string` casts -1.
+     */
+    protected parseUnaryExpr(): XPathExpression {
+        if (this.match('MINUS', 'PLUS')) {
+            const operator = this.previous().type === 'MINUS' ? '-' : '+';
+            return new XPathUnaryExpression(operator, this.parseUnaryExpr());
+        }
+
+        return this.parseValueExpr();
+    }
+
+    protected parseValueExpr(): XPathExpression {
         return this.parsePathExpr();
     }
 
