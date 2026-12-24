@@ -5,19 +5,21 @@
  * Value comparisons use special operators (eq, ne, lt, le, gt, ge) that:
  * 1. Atomize both operands
  * 2. Work on single atomic values
- * 3. Raise an error on empty sequences or multiple items
+ * 3. Return the empty sequence if an operand is empty, and raise an error on multiple items
  * 4. Perform type checking and conversions
  * 5. Return boolean results
  *
  * Key differences from general comparisons:
- * - Must have exactly one atomic value on each side
- * - Empty sequence raises an error
+ * - Must have at most one atomic value on each side
+ * - The result is the empty sequence if either side is empty
  * - Type promotion may be applied
  * - Not compatible with XPath 1.0
  */
 
 import { XPathExpression } from './expression';
-import { XPathContext } from '../context';
+import { XPathContext, XPathResult } from '../context';
+import { typeMismatch } from '../errors';
+import { getStringValueFromNode } from './node-utils';
 
 export type ValueComparisonOperator = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge';
 
@@ -41,7 +43,7 @@ export class ValueComparisonExpression extends XPathExpression {
         super();
     }
 
-    evaluate(context: XPathContext): boolean {
+    evaluate(context: XPathContext): XPathResult {
         // Evaluate both operands
         const leftValue = this.left.evaluate(context);
         const rightValue = this.right.evaluate(context);
@@ -50,9 +52,9 @@ export class ValueComparisonExpression extends XPathExpression {
         const leftAtom = this.atomize(leftValue);
         const rightAtom = this.atomize(rightValue);
 
-        // Both must be single values (error on empty or multiple)
+        // An empty operand gives an empty result, whose effective boolean value is false
         if (leftAtom === undefined || rightAtom === undefined) {
-            throw new Error('Value comparison requires non-empty sequences');
+            return [];
         }
 
         // Perform comparison based on operator
@@ -73,7 +75,7 @@ export class ValueComparisonExpression extends XPathExpression {
                 return undefined;
             }
             if (value.length === 1) {
-                return value[0];
+                return this.atomize(value[0]);
             }
             // Multiple items - error
             throw new Error('Value comparison requires single atomic values');
@@ -124,6 +126,23 @@ export class ValueComparisonExpression extends XPathExpression {
      * Promote types to common type for comparison
      */
     private promoteTypes(left: any, right: any): [any, any] {
+        // xs:date and xs:dateTime values are compared by the instant they represent
+        if (left instanceof Date && right instanceof Date) {
+            return [left.getTime(), right.getTime()];
+        }
+
+        // A date is not comparable with other types. The remaining objects (durations,
+        // times, maps, etc.) have no comparison here: an error is better than a wrong result.
+        for (const value of [left, right]) {
+            if (typeof value === 'object' || typeof value === 'function') {
+                throw typeMismatch(
+                    'comparable atomic values',
+                    `${this.describeType(left)} and ${this.describeType(right)}`,
+                    'value comparison'
+                );
+            }
+        }
+
         // If both are numbers, use numeric comparison
         if (typeof left === 'number' && typeof right === 'number') {
             return [left, right];
@@ -152,10 +171,15 @@ export class ValueComparisonExpression extends XPathExpression {
 
         // Boolean comparisons
         if (typeof left === 'boolean' || typeof right === 'boolean') {
-            return [this.toBoolean(left), this.toBoolean(right)];
+            // false is less than true
+            return [Number(this.toBoolean(left)), Number(this.toBoolean(right))];
         }
 
         return [left, right];
+    }
+
+    private describeType(value: any): string {
+        return value instanceof Date ? 'date' : typeof value;
     }
 
     /**
@@ -210,8 +234,7 @@ export class ValueComparisonExpression extends XPathExpression {
         if (typeof value === 'number') return value;
         if (typeof value === 'boolean') return value ? 1 : 0;
         if (typeof value === 'string') {
-            const num = parseFloat(value);
-            return isNaN(num) ? NaN : num;
+            return value.trim() === '' ? NaN : Number(value);
         }
         return NaN;
     }
@@ -249,6 +272,8 @@ export class ValueComparisonExpression extends XPathExpression {
      * Get string value of a node
      */
     private getNodeStringValue(node: any): string {
+        const stringValue = getStringValueFromNode(node);
+        if (stringValue !== null) return stringValue;
         if (node.textContent !== undefined) return String(node.textContent);
         if (node.nodeValue !== undefined) return String(node.nodeValue);
         if (node.value !== undefined) return String(node.value);

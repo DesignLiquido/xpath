@@ -73,6 +73,20 @@ describe('Parser exports', () => {
     });
 
     describe('XPath 1.0 vs 2.0 parsing', () => {
+        it.each(['2.0', '3.0', '3.1'] as const)('parses value comparisons in %s', (version) => {
+            const evaluate = (expression: string) =>
+                createXPathParser(version).parse(new XPathLexer(version).scan(expression)).evaluate({});
+            expect(evaluate('1 + 1 eq 2')).toBe(true);
+            expect(evaluate('1 lt 2 and 2 ge 3')).toBe(false);
+            expect(evaluate('() eq 1')).toEqual([]);
+            expect(() => evaluate('1 eq 1 eq 1')).toThrow('Unexpected token: eq');
+        });
+
+        it('does not parse value comparisons in 1.0', () => {
+            const tokens = new XPathLexer('1.0').scan('1 eq 1');
+            expect(() => new XPath10Parser().parse(tokens)).toThrow('Unexpected token: eq');
+        });
+
         it('XPath10Parser parses basic expressions', () => {
             const parser = new XPath10Parser();
             const lexer = new XPathLexer('1.0');

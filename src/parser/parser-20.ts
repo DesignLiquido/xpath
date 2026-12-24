@@ -13,6 +13,8 @@ import {
     XPathLocationPath,
     XPathPathOperatorExpression,
     XPathStep,
+    ValueComparisonExpression,
+    ValueComparisonOperator,
 } from '../expressions';
 import { XPathToken } from '../lexer/token';
 import {
@@ -26,6 +28,8 @@ import {
 } from '../types';
 import { XPathBaseParserOptions } from '../xslt-extensions';
 import { XPathBaseParser } from './base-parser';
+
+const VALUE_COMPARISON_OPERATORS = ['eq', 'ne', 'lt', 'le', 'gt', 'ge'];
 
 export class XPath20Parser extends XPathBaseParser {
     constructor(options?: XPathBaseParserOptions) {
@@ -65,6 +69,24 @@ export class XPath20Parser extends XPathBaseParser {
         }
 
         return super.parseExprSingle();
+    }
+
+    /**
+     * ComparisonExpr: XPath 2.0 adds the value comparisons (eq, ne, lt, le, gt, ge).
+     *
+     * Their names are not reserved: an element can be called `lt`. They are operators
+     * only here, after an operand, where a name can't be anything else.
+     */
+    protected parseRelationalExpr(): XPathExpression {
+        const left = super.parseRelationalExpr();
+
+        if (!this.check('IDENTIFIER') || !VALUE_COMPARISON_OPERATORS.includes(this.peek().lexeme)) {
+            return left;
+        }
+
+        // Comparisons are not associative: `a eq b eq c` is a syntax error.
+        const operator = this.advance().lexeme as ValueComparisonOperator;
+        return new ValueComparisonExpression(left, operator, this.parseAdditiveExpr());
     }
 
     /**
