@@ -65,6 +65,10 @@ const toNumberValue = (arg: any): number => {
     return items.length === 0 ? NaN : Number(items[0]);
 };
 
+/** Casts the argument of a constructor function called by reference, as in `xs:integer#1`. */
+const castArgument = (arg: any, typeName: string): any =>
+    castAs(atomizeItem(Array.isArray(arg) && arg.length === 1 ? arg[0] : arg), typeName);
+
 /**
  * Built-in function registry for XPath 2.0+ functions and for XPath 3.0
  * function references. Arguments arrive unatomized, so nodes must go
@@ -316,41 +320,41 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
 
     // XPath 2.0 Type Constructor Functions (xs:* namespace)
     // These wrap the type system's castAs functionality for function references
-    'xs:string': (_ctx, arg) => castAs(arg, 'string'),
-    'xs:boolean': (_ctx, arg) => castAs(arg, 'boolean'),
-    'xs:decimal': (_ctx, arg) => castAs(arg, 'decimal'),
-    'xs:float': (_ctx, arg) => castAs(arg, 'float'),
-    'xs:double': (_ctx, arg) => castAs(arg, 'double'),
-    'xs:integer': (_ctx, arg) => castAs(arg, 'integer'),
-    'xs:duration': (_ctx, arg) => castAs(arg, 'duration'),
-    'xs:dateTime': (_ctx, arg) => castAs(arg, 'dateTime'),
-    'xs:date': (_ctx, arg) => castAs(arg, 'date'),
-    'xs:time': (_ctx, arg) => castAs(arg, 'time'),
-    'xs:anyURI': (_ctx, arg) => castAs(arg, 'anyURI'),
-    'xs:QName': (_ctx, arg) => castAs(arg, 'QName'),
-    'xs:untypedAtomic': (_ctx, arg) => castAs(arg, 'untypedAtomic'),
+    'xs:string': (_ctx, arg) => castArgument(arg, 'string'),
+    'xs:boolean': (_ctx, arg) => castArgument(arg, 'boolean'),
+    'xs:decimal': (_ctx, arg) => castArgument(arg, 'decimal'),
+    'xs:float': (_ctx, arg) => castArgument(arg, 'float'),
+    'xs:double': (_ctx, arg) => castArgument(arg, 'double'),
+    'xs:integer': (_ctx, arg) => castArgument(arg, 'integer'),
+    'xs:duration': (_ctx, arg) => castArgument(arg, 'duration'),
+    'xs:dateTime': (_ctx, arg) => castArgument(arg, 'dateTime'),
+    'xs:date': (_ctx, arg) => castArgument(arg, 'date'),
+    'xs:time': (_ctx, arg) => castArgument(arg, 'time'),
+    'xs:anyURI': (_ctx, arg) => castArgument(arg, 'anyURI'),
+    'xs:QName': (_ctx, arg) => castArgument(arg, 'QName'),
+    'xs:untypedAtomic': (_ctx, arg) => castArgument(arg, 'untypedAtomic'),
     // Gregorian types
-    'xs:gYearMonth': (_ctx, arg) => castAs(arg, 'gYearMonth'),
-    'xs:gYear': (_ctx, arg) => castAs(arg, 'gYear'),
-    'xs:gMonthDay': (_ctx, arg) => castAs(arg, 'gMonthDay'),
-    'xs:gDay': (_ctx, arg) => castAs(arg, 'gDay'),
-    'xs:gMonth': (_ctx, arg) => castAs(arg, 'gMonth'),
+    'xs:gYearMonth': (_ctx, arg) => castArgument(arg, 'gYearMonth'),
+    'xs:gYear': (_ctx, arg) => castArgument(arg, 'gYear'),
+    'xs:gMonthDay': (_ctx, arg) => castArgument(arg, 'gMonthDay'),
+    'xs:gDay': (_ctx, arg) => castArgument(arg, 'gDay'),
+    'xs:gMonth': (_ctx, arg) => castArgument(arg, 'gMonth'),
     // Binary types
-    'xs:hexBinary': (_ctx, arg) => castAs(arg, 'hexBinary'),
-    'xs:base64Binary': (_ctx, arg) => castAs(arg, 'base64Binary'),
+    'xs:hexBinary': (_ctx, arg) => castArgument(arg, 'hexBinary'),
+    'xs:base64Binary': (_ctx, arg) => castArgument(arg, 'base64Binary'),
     // Integer-derived types
-    'xs:long': (_ctx, arg) => castAs(arg, 'long'),
-    'xs:int': (_ctx, arg) => castAs(arg, 'int'),
-    'xs:short': (_ctx, arg) => castAs(arg, 'short'),
-    'xs:byte': (_ctx, arg) => castAs(arg, 'byte'),
-    'xs:nonPositiveInteger': (_ctx, arg) => castAs(arg, 'nonPositiveInteger'),
-    'xs:negativeInteger': (_ctx, arg) => castAs(arg, 'negativeInteger'),
-    'xs:nonNegativeInteger': (_ctx, arg) => castAs(arg, 'nonNegativeInteger'),
-    'xs:positiveInteger': (_ctx, arg) => castAs(arg, 'positiveInteger'),
-    'xs:unsignedLong': (_ctx, arg) => castAs(arg, 'unsignedLong'),
-    'xs:unsignedInt': (_ctx, arg) => castAs(arg, 'unsignedInt'),
-    'xs:unsignedShort': (_ctx, arg) => castAs(arg, 'unsignedShort'),
-    'xs:unsignedByte': (_ctx, arg) => castAs(arg, 'unsignedByte'),
+    'xs:long': (_ctx, arg) => castArgument(arg, 'long'),
+    'xs:int': (_ctx, arg) => castArgument(arg, 'int'),
+    'xs:short': (_ctx, arg) => castArgument(arg, 'short'),
+    'xs:byte': (_ctx, arg) => castArgument(arg, 'byte'),
+    'xs:nonPositiveInteger': (_ctx, arg) => castArgument(arg, 'nonPositiveInteger'),
+    'xs:negativeInteger': (_ctx, arg) => castArgument(arg, 'negativeInteger'),
+    'xs:nonNegativeInteger': (_ctx, arg) => castArgument(arg, 'nonNegativeInteger'),
+    'xs:positiveInteger': (_ctx, arg) => castArgument(arg, 'positiveInteger'),
+    'xs:unsignedLong': (_ctx, arg) => castArgument(arg, 'unsignedLong'),
+    'xs:unsignedInt': (_ctx, arg) => castArgument(arg, 'unsignedInt'),
+    'xs:unsignedShort': (_ctx, arg) => castArgument(arg, 'unsignedShort'),
+    'xs:unsignedByte': (_ctx, arg) => castArgument(arg, 'unsignedByte'),
 
     // XPath 2.0 QName Functions
     QName: (_ctx, uri, qname) => QNAME.QName(uri, qname),
@@ -796,10 +800,12 @@ export class XPathFunctionCall extends XPathExpression {
     }
 
     private castConstructorValue(constructorType: AtomicType, value: unknown): XPathResult {
+        // A node is converted from its string value.
+        const atomicValue = atomizeItem(value);
         try {
-            return constructorType.cast(value);
+            return constructorType.cast(atomicValue);
         } catch (err) {
-            throw invalidCastArgument(value, this.name);
+            throw invalidCastArgument(atomicValue, this.name);
         }
     }
 
