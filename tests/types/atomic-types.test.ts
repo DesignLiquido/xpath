@@ -72,12 +72,18 @@ describe('Atomic Types', () => {
         it('should cast numeric values', () => {
             expect(castAs(1, 'boolean')).toBe(true);
             expect(castAs(0, 'boolean')).toBe(false);
+            expect(castAs(-0, 'boolean')).toBe(false);
+            expect(castAs(NaN, 'boolean')).toBe(false);
+            expect(castAs(2, 'boolean')).toBe(true);
+            expect(castAs(-1, 'boolean')).toBe(true);
+            expect(castAs(0.5, 'boolean')).toBe(true);
+            expect(castAs(Infinity, 'boolean')).toBe(true);
         });
 
         it('should throw error for invalid casts', () => {
             expect(() => castAs('yes', 'boolean')).toThrow();
-            expect(() => castAs(2, 'boolean')).toThrow();
-            expect(() => castAs(-1, 'boolean')).toThrow();
+            expect(() => castAs('2', 'boolean')).toThrow();
+            expect(() => castAs('-1', 'boolean')).toThrow();
         });
     });
 
