@@ -2,7 +2,8 @@
  * XPath 2.0 Arithmetic Expressions (Section 3.4)
  * https://www.w3.org/TR/xpath20/#id-arithmetic
  *
- * Arithmetic operators work on numeric values:
+ * Arithmetic operators work on numeric values, and on dates, times and durations
+ * (see types/datetime-arithmetic.ts):
  * 1. Binary operators: `+`, `-`, `*`, `div`, `idiv`, `mod`
  * 2. Unary operators: `+expr`, `-expr`
  *
@@ -20,6 +21,7 @@
 
 import { XPathContext } from '../context';
 import { divisionByZero, XPathDynamicError } from '../errors';
+import { calculateWithDates, isNonNumericValue } from '../types';
 import { XPathExpression } from './expression';
 import { getStringValueFromNode } from './node-utils';
 
@@ -56,7 +58,7 @@ export class XPathArithmeticExpression extends XPathExpression {
         this.operator = operator;
     }
 
-    evaluate(context: XPathContext): number | null {
+    evaluate(context: XPathContext): any {
         // Evaluate both operands
         const leftValue = this.left.evaluate(context);
         const rightValue = this.right.evaluate(context);
@@ -68,6 +70,10 @@ export class XPathArithmeticExpression extends XPathExpression {
         // In XPath 2.0, empty sequence returns empty sequence (null)
         if (leftAtomic === null || rightAtomic === null) {
             return null;
+        }
+
+        if (isNonNumericValue(leftAtomic) || isNonNumericValue(rightAtomic)) {
+            return calculateWithDates(leftAtomic, rightAtomic, this.operator, (value) => this.toNumber(value));
         }
 
         // Convert to numbers

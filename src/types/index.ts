@@ -137,6 +137,7 @@ export {
 export { HexBinaryTypeImpl, Base64BinaryTypeImpl } from './binary-types';
 export { AnyURITypeImpl, QNameTypeImpl, createXPathQName, isXPathQName, resolveQNamePrefix } from './uri-qname-types';
 export type { XPathQName } from './uri-qname-types';
+export { calculateWithDates, isNonNumericValue } from './datetime-arithmetic';
 export { getComparableValues, isAtomicObject } from './atomic-object';
 export type { XPathAtomicObject } from './atomic-object';
 export type { XPathGregorian } from './gregorian-types';

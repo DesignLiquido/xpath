@@ -189,7 +189,7 @@ export function parseTime(value: string): XPathTime {
 }
 
 /** Date.UTC() and the Date constructor take the years 0 to 99 as 1900 to 1999. This does not. */
-function utcMidnight(year: number, month: number, day: number): Date {
+export function utcMidnight(year: number, month: number, day: number): Date {
     const date = new Date(0);
     date.setUTCFullYear(year, month - 1, day);
     return date;
