@@ -5,7 +5,16 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
-import { isXPathDate, isXPathDateTime } from '../types/datetime-types';
+import {
+    XPathDateTime,
+    createXPathDate,
+    createXPathDateTime,
+    isXPathDate,
+    isXPathDateTime,
+    parseXPathDate,
+    parseXPathDateTime,
+    utcMidnight,
+} from '../types/datetime-types';
 
 // ============================================================================
 // Current Date/Time Functions
@@ -280,32 +289,7 @@ export function adjustDateTimeToTimezone(
     timezone?: XPathResult,
     context?: XPathContext
 ): string | null {
-    const str = toString(arg);
-    if (!str) return null;
-
-    const dt = parseDateTime(arg);
-    if (!dt) return null;
-
-    let targetOffset: number;
-    if (timezone === undefined) {
-        // Use implicit timezone from context
-        const normalized = normalizeTimezone(
-            context?.implicitTimezone,
-            -new Date().getTimezoneOffset()
-        );
-        targetOffset = normalized ?? 0;
-    } else if (timezone === null || (Array.isArray(timezone) && timezone.length === 0)) {
-        // Remove timezone - return without timezone component
-        return formatDateTime(dt, undefined, false);
-    } else {
-        targetOffset = parseDurationToMinutes(toString(timezone));
-    }
-
-    // Adjust the date/time
-    const currentOffset = dt.getTimezoneOffset();
-    const adjustedDt = new Date(dt.getTime() + (targetOffset + currentOffset) * 60000);
-
-    return formatDateTime(adjustedDt, targetOffset);
+    return adjustTimezone(arg, timezone, context)?.toString() ?? null;
 }
 
 /**
@@ -318,13 +302,8 @@ export function adjustDateToTimezone(
     timezone?: XPathResult,
     context?: XPathContext
 ): string | null {
-    const result = adjustDateTimeToTimezone(arg, timezone, context);
-    if (!result) return null;
-    // Extract just the date part
-    return (
-        result.substring(0, 10) +
-        (result.includes('+') || result.includes('Z') ? result.slice(-6) : '')
-    );
+    const result = adjustTimezone(arg, timezone, context);
+    return result && createXPathDate(result.year, result.month, result.day, result.timezoneOffset).toString();
 }
 
 /**
@@ -350,6 +329,44 @@ export function adjustTimeToTimezone(
     return result.substring(timeStart);
 }
 
+/**
+ * The date and time at the same instant in another time zone. If it has no time zone, or
+ * if the new one is the empty sequence, only the time zone changes.
+ */
+function adjustTimezone(arg: XPathResult, timezone?: XPathResult, context?: XPathContext): XPathDateTime | null {
+    const value = getComponents(arg);
+    if (!value) return null;
+
+    const { year, month, day, hour, minute, second, timezoneOffset } = value;
+    const targetOffset = getTargetOffset(timezone, context);
+    if (timezoneOffset === undefined || targetOffset === undefined) {
+        return createXPathDateTime(year, month, day, hour, minute, second, targetOffset);
+    }
+
+    const adjusted = utcMidnight(year, month, day);
+    adjusted.setUTCMinutes(hour * 60 + minute + targetOffset - timezoneOffset);
+    return createXPathDateTime(
+        adjusted.getUTCFullYear(),
+        adjusted.getUTCMonth() + 1,
+        adjusted.getUTCDate(),
+        adjusted.getUTCHours(),
+        adjusted.getUTCMinutes(),
+        second,
+        targetOffset
+    );
+}
+
+/** In minutes from UTC, or undefined to remove the time zone. */
+function getTargetOffset(timezone?: XPathResult, context?: XPathContext): number | undefined {
+    if (timezone === undefined) {
+        return normalizeTimezone(context?.implicitTimezone, -new Date().getTimezoneOffset());
+    }
+    if (timezone === null || (Array.isArray(timezone) && timezone.length === 0)) {
+        return undefined;
+    }
+    return parseDurationToMinutes(toString(timezone));
+}
+
 // ============================================================================
 // Helper Functions
 // ============================================================================
@@ -366,69 +383,57 @@ function toString(value: XPathResult): string {
     return String(value);
 }
 
+interface DateTimeComponents {
+    year: number;
+    month: number;
+    day: number;
+    hour: number;
+    minute: number;
+    second: number;
+    /** In minutes from UTC, if there is a time zone. */
+    timezoneOffset?: number;
+}
+
 /**
- * The components of a date or dateTime. Those of xs:date and xs:dateTime values are
- * the ones written, in their own time zone.
+ * The components of a date or dateTime, or of a string or node with one. They are the ones
+ * written, in their own time zone, so they don't depend on the local one.
  */
-function getComponents(value: XPathResult) {
+function getComponents(value: XPathResult): DateTimeComponents | null {
     const item: any = Array.isArray(value) ? value[0] : value;
-    if (isXPathDateTime(item)) {
-        return item;
+    const date = item instanceof Date ? item : parseDateTime(toString(item));
+    if (!date || isXPathDateTime(date)) {
+        return date as XPathDateTime | null;
     }
-    if (isXPathDate(item)) {
-        return { year: item.year, month: item.month, day: item.day, hour: 0, minute: 0, second: 0 };
+    if (isXPathDate(date)) {
+        const { year, month, day, timezoneOffset } = date;
+        return { year, month, day, hour: 0, minute: 0, second: 0, timezoneOffset };
     }
 
-    const dt = parseDateTime(value);
-    return dt && {
-        year: dt.getFullYear(),
-        month: dt.getMonth() + 1,
-        day: dt.getDate(),
-        hour: dt.getHours(),
-        minute: dt.getMinutes(),
-        second: dt.getSeconds() + dt.getMilliseconds() / 1000,
+    // Other dates have no time zone of their own.
+    return {
+        year: date.getFullYear(),
+        month: date.getMonth() + 1,
+        day: date.getDate(),
+        hour: date.getHours(),
+        minute: date.getMinutes(),
+        second: date.getSeconds() + date.getMilliseconds() / 1000,
+        timezoneOffset: -date.getTimezoneOffset(),
     };
 }
 
-function parseDateTime(value: XPathResult): Date | null {
-    const item = Array.isArray(value) ? value[0] : value;
-    if ((item as any) instanceof Date) {
-        return new Date((item as any).getTime());
+function parseDateTime(text: string): Date | null {
+    if (!text) return null;
+
+    for (const parse of [parseXPathDateTime, parseXPathDate]) {
+        try {
+            return parse(text);
+        } catch {
+            // It is in another format.
+        }
     }
 
-    const str = toString(value);
-    if (!str) return null;
-
-    // Try parsing as ISO 8601
-    const dt = new Date(str);
-    if (!isNaN(dt.getTime())) return dt;
-
-    // Try XPath dateTime format: YYYY-MM-DDTHH:MM:SS.sss(+|-)HH:MM
-    const match = str.match(
-        /^(-?\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:Z|([+-]\d{2}:\d{2}))?$/
-    );
-    if (match) {
-        const [, year, month, day, hours, minutes, seconds, ms, tz] = match;
-        const date = new Date(
-            parseInt(year),
-            parseInt(month) - 1,
-            parseInt(day),
-            parseInt(hours),
-            parseInt(minutes),
-            parseInt(seconds),
-            ms ? parseInt(ms.padEnd(3, '0').substring(0, 3)) : 0
-        );
-        return date;
-    }
-
-    // Try date format: YYYY-MM-DD
-    const dateMatch = str.match(/^(-?\d{4})-(\d{2})-(\d{2})(?:Z|([+-]\d{2}:\d{2}))?$/);
-    if (dateMatch) {
-        const [, year, month, day] = dateMatch;
-        return new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-    }
-
-    return null;
+    const date = new Date(text);
+    return isNaN(date.getTime()) ? null : date;
 }
 
 interface DurationComponents {
@@ -474,11 +479,7 @@ function parseDurationToMinutes(duration: string): number {
     return sign * (hours * 60 + minutes + seconds / 60);
 }
 
-function formatDateTime(
-    dt: Date,
-    timezoneOffset?: number,
-    includeTimezone: boolean = true
-): string {
+function formatDateTime(dt: Date, timezoneOffset?: number): string {
     const year = dt.getUTCFullYear();
     const month = String(dt.getUTCMonth() + 1).padStart(2, '0');
     const day = String(dt.getUTCDate()).padStart(2, '0');
@@ -492,7 +493,7 @@ function formatDateTime(
         result += `.${String(ms).padStart(3, '0')}`;
     }
 
-    if (includeTimezone && timezoneOffset !== undefined) {
+    if (timezoneOffset !== undefined) {
         result += formatTimezoneOffset(timezoneOffset);
     }
 
