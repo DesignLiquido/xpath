@@ -69,9 +69,39 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         });
 
         it('current-dateTime() uses context datetime', () => {
-            const context = createContext(dummyNode, { currentDateTime: new Date('2020-01-15T10:30:00Z') });
-            const result = currentDateTime(context);
-            expect(result).toContain('2020-01-15');
+            const context = createContext(dummyNode, {
+                currentDateTime: new Date('2020-01-15T10:30:00Z'),
+                implicitTimezone: 'Z',
+            });
+            expect(currentDateTime(context)).toBe('2020-01-15T10:30:00Z');
+        });
+
+        it('the current date and time are in the implicit timezone', () => {
+            const inTimezone = (implicitTimezone: string) => {
+                const context = createContext(dummyNode, {
+                    currentDateTime: new Date('2025-06-15T20:30:45Z'),
+                    implicitTimezone,
+                });
+                return [currentDateTime(context), currentDate(context), currentTime(context)];
+            };
+            expect(inTimezone('+05:30')).toEqual(['2025-06-16T02:00:45+05:30', '2025-06-16+05:30', '02:00:45+05:30']);
+            expect(inTimezone('-08:00')).toEqual(['2025-06-15T12:30:45-08:00', '2025-06-15-08:00', '12:30:45-08:00']);
+            expect(inTimezone('PT5H30M')).toEqual(inTimezone('+05:30'));
+            expect(inTimezone('-PT8H')).toEqual(inTimezone('-08:00'));
+        });
+
+        it('the implicit timezone is the local one by default', () => {
+            // Local times, in January and July because of daylight saving time.
+            for (const month of [0, 6]) {
+                const now = new Date(2025, month, 15, 23, 30, 45);
+                const context = createContext(dummyNode, { currentDateTime: now });
+                const result = currentDateTime(context);
+                expect(result).toMatch(/^2025-0[17]-15T23:30:45(Z|[+-]\d{2}:\d{2})$/);
+                expect(new Date(result).getTime()).toBe(now.getTime());
+                expect(currentDate(context)).toMatch(/^2025-0[17]-15(Z|[+-])/);
+                expect(currentTime(context)).toMatch(/^23:30:45(Z|[+-])/);
+                expect(timezoneFromDateTime(result)).toBe(implicitTimezone(context));
+            }
         });
 
         it('current-date() returns just the date part', () => {
@@ -103,13 +133,13 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
         it('implicit-timezone() with positive offset', () => {
             const context = createContext(dummyNode, { implicitTimezone: '+05:30' });
             const result = implicitTimezone(context);
-            expect(result).toBeDefined();
+            expect(result).toBe('PT5H30M');
         });
 
         it('implicit-timezone() with negative offset', () => {
             const context = createContext(dummyNode, { implicitTimezone: '-08:00' });
             const result = implicitTimezone(context);
-            expect(result).toBeDefined();
+            expect(result).toBe('-PT8H');
         });
     });
 
@@ -479,8 +509,8 @@ describe('XPath Date/Time Functions (XPath 2.0+)', () => {
             const date1 = new Date('2020-01-01T00:00:00Z');
             const date2 = new Date('2025-12-31T23:59:59Z');
 
-            const context1 = createContext(dummyNode, { currentDateTime: date1 });
-            const context2 = createContext(dummyNode, { currentDateTime: date2 });
+            const context1 = createContext(dummyNode, { currentDateTime: date1, implicitTimezone: 'Z' });
+            const context2 = createContext(dummyNode, { currentDateTime: date2, implicitTimezone: 'Z' });
 
             const result1 = yearFromDateTime(currentDateTime(context1));
             const result2 = yearFromDateTime(currentDateTime(context2));

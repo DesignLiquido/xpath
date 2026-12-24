@@ -25,9 +25,8 @@ import {
  * Returns the current date and time.
  */
 export function currentDateTime(context: XPathContext): string {
-    const dt = context.currentDateTime ?? new Date();
-    const offset = normalizeTimezone(context.implicitTimezone);
-    return formatDateTime(dt, offset);
+    const offset = getImplicitOffset(context);
+    return formatDateTime(getCurrentTime(context, offset), offset);
 }
 
 /**
@@ -35,9 +34,8 @@ export function currentDateTime(context: XPathContext): string {
  * Returns the current date.
  */
 export function currentDate(context: XPathContext): string {
-    const dt = context.currentDateTime ?? new Date();
-    const offset = normalizeTimezone(context.implicitTimezone);
-    return formatDate(dt, offset);
+    const offset = getImplicitOffset(context);
+    return formatDate(getCurrentTime(context, offset), offset);
 }
 
 /**
@@ -45,9 +43,8 @@ export function currentDate(context: XPathContext): string {
  * Returns the current time.
  */
 export function currentTime(context: XPathContext): string {
-    const dt = context.currentDateTime ?? new Date();
-    const offset = normalizeTimezone(context.implicitTimezone);
-    return formatTime(dt, offset);
+    const offset = getImplicitOffset(context);
+    return formatTime(getCurrentTime(context, offset), offset);
 }
 
 /**
@@ -55,8 +52,19 @@ export function currentTime(context: XPathContext): string {
  * Returns the value of the implicit timezone property from the dynamic context.
  */
 export function implicitTimezone(context: XPathContext): string {
-    const offset = normalizeTimezone(context.implicitTimezone, -new Date().getTimezoneOffset());
-    return formatTimezoneAsDuration(offset);
+    return formatTimezoneAsDuration(getImplicitOffset(context));
+}
+
+/** The implicit time zone in minutes from UTC. It is the local one, unless the context has another. */
+function getImplicitOffset(context?: XPathContext): number {
+    const now = context?.currentDateTime ?? new Date();
+    return normalizeTimezone(context?.implicitTimezone, -now.getTimezoneOffset());
+}
+
+/** A date whose UTC components are those of the current time in the given time zone. */
+function getCurrentTime(context: XPathContext, offset: number): Date {
+    const now = context.currentDateTime ?? new Date();
+    return new Date(now.getTime() + offset * 60000);
 }
 
 // ============================================================================
@@ -359,7 +367,7 @@ function adjustTimezone(arg: XPathResult, timezone?: XPathResult, context?: XPat
 /** In minutes from UTC, or undefined to remove the time zone. */
 function getTargetOffset(timezone?: XPathResult, context?: XPathContext): number | undefined {
     if (timezone === undefined) {
-        return normalizeTimezone(context?.implicitTimezone, -new Date().getTimezoneOffset());
+        return getImplicitOffset(context);
     }
     if (timezone === null || (Array.isArray(timezone) && timezone.length === 0)) {
         return undefined;
@@ -558,13 +566,15 @@ function formatTimezoneAsDuration(offsetMinutes: number): string {
     return result;
 }
 
-// Normalize implicit timezone value to minutes. Accepts number or ISO offset string.
-function normalizeTimezone(value?: string | number, fallback?: number): number | undefined {
+// Normalize implicit timezone value to minutes. Accepts a number, an offset (-05:00) or a duration (-PT5H).
+function normalizeTimezone(value: string | number | undefined, fallback: number): number {
     if (value === undefined || value === null) return fallback;
     if (typeof value === 'number' && !isNaN(value)) return value;
 
     const str = String(value).trim();
     if (str === '' || str.toUpperCase() === 'Z') return 0;
+
+    if (/^-?PT(?=\d)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?$/.test(str)) return parseDurationToMinutes(str);
 
     const match = str.match(/^([+-])(\d{2}):(\d{2})$/);
     if (!match) return fallback;
