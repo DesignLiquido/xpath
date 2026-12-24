@@ -31,6 +31,7 @@ import * as QNAME from '../functions/qname-functions';
 import * as URI from '../functions/uri-functions';
 import * as NODE from '../functions/node-functions';
 import * as DATE from '../functions/datetime-functions';
+import { formatDateOrTime } from '../functions/date-formatting';
 import { getStringValueFromNode } from './node-utils';
 
 /**
@@ -111,6 +112,16 @@ const adjustToTimezone = (fn: typeof DATE.adjustDateToTimezone, typeName: string
         const target = timezone.length === 0 ? undefined : castArgument(timezone[0], 'dayTimeDuration');
         return callWithType((value) => fn(value, target, ctx), arg, typeName, typeName);
     };
+
+/** fn:format-dateTime, fn:format-date or fn:format-time. The last argument, the place, has no effect. */
+const formatWithPicture = (typeName: string) =>
+    (_ctx: XPathContext, arg: any, picture: any, language?: any, calendar?: any): any =>
+        callWithType(
+            (value) =>
+                formatDateOrTime(value, toStringValue(picture), toStringValue(language), toStringValue(calendar)),
+            arg,
+            typeName
+        );
 
 /**
  * Built-in function registry for XPath 2.0+ functions and for XPath 3.0
@@ -454,6 +465,9 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'adjust-dateTime-to-timezone': adjustToTimezone(DATE.adjustDateTimeToTimezone, 'dateTime'),
     'adjust-date-to-timezone': adjustToTimezone(DATE.adjustDateToTimezone, 'date'),
     'adjust-time-to-timezone': adjustToTimezone(DATE.adjustTimeToTimezone, 'time'),
+    'format-dateTime': formatWithPicture('dateTime'),
+    'format-date': formatWithPicture('date'),
+    'format-time': formatWithPicture('time'),
 };
 
 /**
@@ -656,6 +670,9 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     'adjust-dateTime-to-timezone': [1, 2],
     'adjust-date-to-timezone': [1, 2],
     'adjust-time-to-timezone': [1, 2],
+    'format-dateTime': [2, 5],
+    'format-date': [2, 5],
+    'format-time': [2, 5],
 };
 
 /**

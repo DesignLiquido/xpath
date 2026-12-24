@@ -203,7 +203,7 @@ export function formatNumber(
 /**
  * Helper: Convert number to letter sequence (a=1, b=2, ..., z=26, aa=27, etc.)
  */
-function toLetters(num: number, baseChar: string): string {
+export function toLetters(num: number, baseChar: string): string {
     if (num <= 0) return '';
 
     const base = baseChar.charCodeAt(0);
@@ -222,7 +222,7 @@ function toLetters(num: number, baseChar: string): string {
 /**
  * Helper: Convert number to Roman numerals
  */
-function toRoman(num: number): string {
+export function toRoman(num: number): string {
     if (num <= 0 || num >= 4000) return String(num);
 
     const romanMap = [
@@ -257,7 +257,7 @@ function toRoman(num: number): string {
 /**
  * Helper: Convert number to English words
  */
-function toWords(num: number): string {
+export function toWords(num: number): string {
     if (num === 0) return 'zero';
     if (num < 0) return 'negative ' + toWords(-num);
 

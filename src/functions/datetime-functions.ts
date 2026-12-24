@@ -465,7 +465,8 @@ function parseDuration(value: XPathResult): XPathDuration | null {
 }
 
 function parseDurationToMinutes(duration: string): number {
-    return createXPathDuration(parseXPathDuration(duration), 'dayTimeDuration').order / 60;
+    const { order = 0 } = createXPathDuration(parseXPathDuration(duration), 'dayTimeDuration');
+    return order / 60;
 }
 
 function formatDateTime(dt: Date, timezoneOffset?: number): string {
