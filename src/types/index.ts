@@ -113,8 +113,17 @@ export {
 } from './simple-types';
 export { DecimalTypeImpl, FloatTypeImpl, DoubleTypeImpl, IntegerTypeImpl } from './numeric-types';
 export { DurationTypeImpl, DateTimeTypeImpl, DateTypeImpl, TimeTypeImpl } from './datetime-types';
-export { parseDuration, parseTime, createXPathDate, isXPathDate, parseXPathDate } from './datetime-types';
-export type { XPathDate } from './datetime-types';
+export {
+    parseDuration,
+    parseTime,
+    createXPathDate,
+    createXPathDateTime,
+    isXPathDate,
+    isXPathDateTime,
+    parseXPathDate,
+    parseXPathDateTime,
+} from './datetime-types';
+export type { XPathDate, XPathDateTime } from './datetime-types';
 export {
     GYearMonthTypeImpl,
     GYearTypeImpl,

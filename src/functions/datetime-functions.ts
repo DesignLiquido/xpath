@@ -5,7 +5,7 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
-import { isXPathDate } from '../types/datetime-types';
+import { isXPathDate, isXPathDateTime } from '../types/datetime-types';
 
 // ============================================================================
 // Current Date/Time Functions
@@ -59,8 +59,7 @@ export function implicitTimezone(context: XPathContext): string {
  * Returns the year component from a dateTime value.
  */
 export function yearFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getFullYear() : null;
+    return getComponents(arg)?.year ?? null;
 }
 
 /**
@@ -68,8 +67,7 @@ export function yearFromDateTime(arg: XPathResult): number | null {
  * Returns the month component from a dateTime value.
  */
 export function monthFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getMonth() + 1 : null;
+    return getComponents(arg)?.month ?? null;
 }
 
 /**
@@ -77,8 +75,7 @@ export function monthFromDateTime(arg: XPathResult): number | null {
  * Returns the day component from a dateTime value.
  */
 export function dayFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getDate() : null;
+    return getComponents(arg)?.day ?? null;
 }
 
 /**
@@ -86,8 +83,7 @@ export function dayFromDateTime(arg: XPathResult): number | null {
  * Returns the hours component from a dateTime value.
  */
 export function hoursFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getHours() : null;
+    return getComponents(arg)?.hour ?? null;
 }
 
 /**
@@ -95,8 +91,7 @@ export function hoursFromDateTime(arg: XPathResult): number | null {
  * Returns the minutes component from a dateTime value.
  */
 export function minutesFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getMinutes() : null;
+    return getComponents(arg)?.minute ?? null;
 }
 
 /**
@@ -104,8 +99,7 @@ export function minutesFromDateTime(arg: XPathResult): number | null {
  * Returns the seconds component from a dateTime value.
  */
 export function secondsFromDateTime(arg: XPathResult): number | null {
-    const dt = parseDateTime(arg);
-    return dt ? dt.getSeconds() + dt.getMilliseconds() / 1000 : null;
+    return getComponents(arg)?.second ?? null;
 }
 
 /**
@@ -372,11 +366,34 @@ function toString(value: XPathResult): string {
     return String(value);
 }
 
+/**
+ * The components of a date or dateTime. Those of xs:date and xs:dateTime values are
+ * the ones written, in their own time zone.
+ */
+function getComponents(value: XPathResult) {
+    const item: any = Array.isArray(value) ? value[0] : value;
+    if (isXPathDateTime(item)) {
+        return item;
+    }
+    if (isXPathDate(item)) {
+        return { year: item.year, month: item.month, day: item.day, hour: 0, minute: 0, second: 0 };
+    }
+
+    const dt = parseDateTime(value);
+    return dt && {
+        year: dt.getFullYear(),
+        month: dt.getMonth() + 1,
+        day: dt.getDate(),
+        hour: dt.getHours(),
+        minute: dt.getMinutes(),
+        second: dt.getSeconds() + dt.getMilliseconds() / 1000,
+    };
+}
+
 function parseDateTime(value: XPathResult): Date | null {
     const item = Array.isArray(value) ? value[0] : value;
-    if (isXPathDate(item)) {
-        // The components are read in the local time zone.
-        return new Date(item.year, item.month - 1, item.day);
+    if ((item as any) instanceof Date) {
+        return new Date((item as any).getTime());
     }
 
     const str = toString(value);

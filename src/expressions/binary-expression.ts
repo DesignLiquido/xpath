@@ -1,6 +1,6 @@
 import { XPathContext } from '../context';
 import { typeMismatch } from '../errors';
-import { isXPathDate, parseXPathDate } from '../types';
+import { isXPathDate, parseXPathDate, parseXPathDateTime } from '../types';
 import { XPathExpression } from './expression';
 
 export class XPathBinaryExpression extends XPathExpression {
@@ -63,7 +63,7 @@ export class XPathBinaryExpression extends XPathExpression {
 
     /**
      * Compares two items when there are dates among the operands. Dates are compared
-     * by the instant they represent. Text compared with an xs:date is converted to one.
+     * by the instant they represent. Text is converted to the type of the other item.
      */
     private compareDates(left: any, right: any, operator: string): boolean {
         const toComparable = (item: any, other: any): any => {
@@ -75,7 +75,7 @@ export class XPathBinaryExpression extends XPathExpression {
             }
             return isXPathDate(other)
                 ? parseXPathDate(value).getTime()
-                : new Date(value).getTime();
+                : parseXPathDateTime(value).getTime();
         };
         return this.comparePrimitives(toComparable(left, right), toComparable(right, left), operator);
     }

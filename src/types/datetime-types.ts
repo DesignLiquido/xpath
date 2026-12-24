@@ -110,75 +110,170 @@ export interface XPathDate extends Date {
     readonly timezoneOffset?: number;
 }
 
+/**
+ * A value of type xs:dateTime. As a `Date`, it is the instant, to the millisecond.
+ * As a string, it is the date and time as written.
+ */
+export interface XPathDateTime extends XPathDate {
+    readonly hour: number;
+    readonly minute: number;
+    /** With decimals, if there are any. */
+    readonly second: number;
+}
+
 export function isXPathDate(value: any): value is XPathDate {
-    return value instanceof Date && 'timezoneOffset' in value;
+    return value instanceof Date && 'timezoneOffset' in value && !isXPathDateTime(value);
+}
+
+export function isXPathDateTime(value: any): value is XPathDateTime {
+    return value instanceof Date && 'hour' in value;
 }
 
 export function createXPathDate(year: number, month: number, day: number, timezoneOffset?: number): XPathDate {
-    let date: Date;
-    if (timezoneOffset === undefined) {
-        date = new Date(2000, 0, 1);
-        date.setFullYear(year, month - 1, day);
-    } else {
-        date = new Date(utcMidnight(year, month, day).getTime() - timezoneOffset * 60000);
-    }
+    const date = createInstant(year, month, day, 0, 0, 0, timezoneOffset);
+    const text = formatDay(year, month, day) + formatTimezone(timezoneOffset);
+    return addProperties(date, { year, month, day, timezoneOffset, toString: () => text }) as XPathDate;
+}
 
-    const properties = {
+export function createXPathDateTime(
+    year: number,
+    month: number,
+    day: number,
+    hour: number,
+    minute: number,
+    second: number,
+    timezoneOffset?: number
+): XPathDateTime {
+    const date = createInstant(year, month, day, hour, minute, second, timezoneOffset);
+    const [, decimals] = second.toFixed(9).replace(/\.?0+$/, '').split('.');
+    const time = `${pad(hour)}:${pad(minute)}:${pad(Math.floor(second))}${decimals ? `.${decimals}` : ''}`;
+    const text = `${formatDay(year, month, day)}T${time}${formatTimezone(timezoneOffset)}`;
+    return addProperties(date, {
         year,
         month,
         day,
+        hour,
+        minute,
+        second,
         timezoneOffset,
-        toString: () => formatXPathDate(year, month, day, timezoneOffset),
-    };
+        toString: () => text,
+    }) as XPathDateTime;
+}
+
+/** Without a time zone, the date and time are local. */
+function createInstant(
+    year: number,
+    month: number,
+    day: number,
+    hour: number,
+    minute: number,
+    second: number,
+    timezoneOffset?: number
+): Date {
+    const milliseconds = Math.floor(Number((second * 1000).toFixed(6)));
+    if (timezoneOffset === undefined) {
+        const date = new Date(2000, 0, 1);
+        date.setFullYear(year, month - 1, day);
+        date.setHours(hour, minute, 0, milliseconds);
+        return date;
+    }
+    const minutes = hour * 60 + minute - timezoneOffset;
+    return new Date(utcMidnight(year, month, day).getTime() + minutes * 60000 + milliseconds);
+}
+
+function addProperties(date: Date, properties: Record<string, any>): Date {
     for (const [name, value] of Object.entries(properties)) {
         Object.defineProperty(date, name, { value });
     }
-    return date as XPathDate;
+    return date;
 }
 
-function formatXPathDate(year: number, month: number, day: number, timezoneOffset?: number): string {
-    const pad = (value: number, length = 2) => String(Math.abs(value)).padStart(length, '0');
-    const date = `${year < 0 ? '-' : ''}${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+function pad(value: number, length = 2): string {
+    return String(Math.abs(value)).padStart(length, '0');
+}
+
+function formatDay(year: number, month: number, day: number): string {
+    return `${year < 0 ? '-' : ''}${pad(year, 4)}-${pad(month)}-${pad(day)}`;
+}
+
+function formatTimezone(timezoneOffset?: number): string {
     if (timezoneOffset === undefined) {
-        return date;
+        return '';
     }
     if (timezoneOffset === 0) {
-        return `${date}Z`;
+        return 'Z';
     }
     const minutes = Math.abs(timezoneOffset);
-    return `${date}${timezoneOffset < 0 ? '-' : '+'}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+    return `${timezoneOffset < 0 ? '-' : '+'}${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+}
+
+const DAY_PATTERN = '(-?(?:[1-9]\\d{3,}|0\\d{3}))-(\\d{2})-(\\d{2})';
+const TIMEZONE_PATTERN = '(Z|[+-](?:(?:0\\d|1[0-3]):[0-5]\\d|14:00))?';
+const DATE_REGEX = new RegExp(`^${DAY_PATTERN}${TIMEZONE_PATTERN}$`);
+const DATE_TIME_REGEX = new RegExp(`^${DAY_PATTERN}T(\\d{2}):(\\d{2}):(\\d{2})(\\.\\d+)?${TIMEZONE_PATTERN}$`);
+
+/** Whether the day exists. If not, as in February 30, `Date` moves it to another month. */
+function isCalendarDay(year: number, month: number, day: number): boolean {
+    const date = utcMidnight(year, month, day);
+    return date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseTimezone(timezone?: string): number | undefined {
+    if (!timezone) {
+        return undefined;
+    }
+    if (timezone === 'Z') {
+        return 0;
+    }
+    const minutes = Number(timezone.slice(1, 3)) * 60 + Number(timezone.slice(4));
+    return timezone[0] === '-' ? 0 - minutes : minutes;
 }
 
 /**
  * Parses the format of xs:date: YYYY-MM-DD, with an optional time zone.
  */
 export function parseXPathDate(value: string): XPathDate {
-    const match = value
-        .trim()
-        .match(/^(-?(?:[1-9]\d{3,}|0\d{3}))-(\d{2})-(\d{2})(?:(Z)|([+-])(0\d|1[0-4]):([0-5]\d))?$/);
-    if (!match) {
+    const match = value.trim().match(DATE_REGEX);
+    const [year, month, day] = (match ?? []).slice(1, 4).map(Number);
+    if (!match || !isCalendarDay(year, month, day)) {
         throw new Error(`Invalid date value: "${value}"`);
     }
+    return createXPathDate(year, month, day, parseTimezone(match[4]));
+}
 
-    const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-    // A day that does not exist, such as February 30, ends up in another month.
-    const calendarDay = utcMidnight(year, month, day);
-    if (calendarDay.getUTCMonth() !== month - 1 || calendarDay.getUTCDate() !== day) {
-        throw new Error(`Invalid date value: "${value}"`);
+/**
+ * Parses the format of xs:dateTime: YYYY-MM-DDThh:mm:ss, with optional decimals and time zone.
+ */
+export function parseXPathDateTime(value: string): XPathDateTime {
+    const match = value.trim().match(DATE_TIME_REGEX);
+    const [year, month, day, hour, minute, wholeSeconds] = (match ?? []).slice(1, 7).map(Number);
+    // Nanoseconds are enough. More digits would not fit in a number.
+    const second = wholeSeconds + Number((match?.[7] ?? '.0').slice(0, 10));
+    const isEndOfDay = hour === 24 && minute === 0 && second === 0;
+    if (
+        !match ||
+        !isCalendarDay(year, month, day) ||
+        (hour > 23 && !isEndOfDay) ||
+        minute > 59 ||
+        wholeSeconds > 59
+    ) {
+        throw new Error(`Invalid dateTime value: "${value}"`);
     }
 
-    let timezoneOffset: number | undefined;
-    if (match[4]) {
-        timezoneOffset = 0;
-    } else if (match[5]) {
-        const minutes = Number(match[6]) * 60 + Number(match[7]);
-        if (minutes > 14 * 60) {
-            throw new Error(`Invalid date value: "${value}"`);
-        }
-        timezoneOffset = match[5] === '-' ? 0 - minutes : minutes;
+    const timezoneOffset = parseTimezone(match[8]);
+    if (isEndOfDay) {
+        const nextDay = utcMidnight(year, month, day + 1);
+        return createXPathDateTime(
+            nextDay.getUTCFullYear(),
+            nextDay.getUTCMonth() + 1,
+            nextDay.getUTCDate(),
+            0,
+            0,
+            0,
+            timezoneOffset
+        );
     }
-
-    return createXPathDate(year, month, day, timezoneOffset);
+    return createXPathDateTime(year, month, day, hour, minute, second, timezoneOffset);
 }
 
 /**
@@ -217,16 +312,22 @@ export class DateTimeTypeImpl extends AtomicTypeImpl {
         return value instanceof Date && !isXPathDate(value);
     }
 
-    cast(value: any): Date {
-        if (isXPathDate(value)) return new Date(value.getTime());
-        if (value instanceof Date) return value;
-        if (typeof value === 'string') {
-            const date = new Date(value);
-            if (isNaN(date.getTime())) {
-                throw new Error(`Invalid dateTime value: "${value}"`);
-            }
-            return date;
+    cast(value: any): XPathDateTime {
+        if (isXPathDateTime(value)) return value;
+        if (isXPathDate(value)) {
+            return createXPathDateTime(value.year, value.month, value.day, 0, 0, 0, value.timezoneOffset);
         }
+        if (value instanceof Date) {
+            return createXPathDateTime(
+                value.getFullYear(),
+                value.getMonth() + 1,
+                value.getDate(),
+                value.getHours(),
+                value.getMinutes(),
+                value.getSeconds() + value.getMilliseconds() / 1000
+            );
+        }
+        if (typeof value === 'string') return parseXPathDateTime(value);
         throw new Error(`Cannot cast ${typeof value} to xs:dateTime`);
     }
 }
@@ -245,6 +346,9 @@ export class DateTypeImpl extends AtomicTypeImpl {
 
     cast(value: any): XPathDate {
         if (isXPathDate(value)) return value;
+        if (isXPathDateTime(value)) {
+            return createXPathDate(value.year, value.month, value.day, value.timezoneOffset);
+        }
         if (value instanceof Date) {
             return createXPathDate(value.getFullYear(), value.getMonth() + 1, value.getDate());
         }

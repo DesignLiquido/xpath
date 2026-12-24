@@ -538,3 +538,12 @@ describe('Components of an xs:date value', () => {
         }
     });
 });
+
+describe('Components of an xs:dateTime value', () => {
+    it('are those of the time as written', () => {
+        const value = castAs('2024-05-06T23:15:05.5-05:00', 'dateTime');
+        expect([yearFromDateTime(value), monthFromDateTime(value), dayFromDateTime(value)]).toEqual([2024, 5, 6]);
+        expect([hoursFromDateTime(value), minutesFromDateTime(value), secondsFromDateTime(value)]).toEqual([23, 15, 5.5]);
+        expect(timezoneFromDateTime(value)).toBe('-PT5H');
+    });
+});

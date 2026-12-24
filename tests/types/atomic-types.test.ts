@@ -244,6 +244,45 @@ describe('Atomic Types', () => {
         });
     });
 
+    describe('xs:dateTime format', () => {
+        it.each([
+            ['2024-05-06T10:00:00', '2024-05-06T10:00:00'],
+            [' 2024-05-06T10:00:00Z ', '2024-05-06T10:00:00Z'],
+            ['2024-05-06T10:00:00-00:00', '2024-05-06T10:00:00Z'],
+            ['2024-05-06T10:00:00+05:30', '2024-05-06T10:00:00+05:30'],
+            ['2024-05-06T10:00:05.50', '2024-05-06T10:00:05.5'],
+            ['2024-05-06T10:00:10.000', '2024-05-06T10:00:10'],
+            ['2024-05-06T10:00:59.999999999999', '2024-05-06T10:00:59.999999999'],
+            ['2024-12-31T24:00:00Z', '2025-01-01T00:00:00Z'],
+            ['-0044-03-15T12:00:00', '-0044-03-15T12:00:00'],
+        ])('casts "%s" to %s', (value, expected) => {
+            expect(String(castAs(value, 'dateTime'))).toBe(expected);
+        });
+
+        it.each([
+            '', '42', '2024-05-06', '2024-05-06 10:00:00', '2024-05-06T10:00', '2024-05-06T25:00:00',
+            '2024-05-06T24:00:01', '2024-05-06T10:60:00', '2024-05-06T10:00:60', '2024-02-30T10:00:00',
+            '2024-05-06T10:00:00+15:00', 'Mon May 06 2024 10:00:00',
+        ])('rejects "%s"', (value) => {
+            expect(() => castAs(value, 'dateTime')).toThrow('Invalid dateTime');
+        });
+
+        it('is the instant in its time zone', () => {
+            expect(castAs('2024-05-06T10:00:00.25+05:30', 'dateTime').toISOString()).toBe('2024-05-06T04:30:00.250Z');
+            expect(castAs('2024-05-06T10:00:00', 'dateTime').getTime()).toBe(new Date(2024, 4, 6, 10).getTime());
+        });
+
+        it('converts to and from xs:date with its time zone', () => {
+            const date = castAs(castAs('2024-05-06T23:30:00-05:00', 'dateTime'), 'date');
+            expect(String(date)).toBe('2024-05-06-05:00');
+            expect(String(castAs(date, 'dateTime'))).toBe('2024-05-06T00:00:00-05:00');
+        });
+
+        it('takes the local time of a JavaScript date', () => {
+            expect(String(castAs(new Date(2024, 4, 6, 10, 0, 5, 250), 'dateTime'))).toBe('2024-05-06T10:00:05.25');
+        });
+    });
+
     describe('xs:date format', () => {
         it.each([
             ['2024-05-06', '2024-05-06'],
