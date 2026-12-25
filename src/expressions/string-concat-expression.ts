@@ -141,7 +141,7 @@ export class XPathStringConcatExpression extends XPathExpression {
         }
 
         // Comment or processing instruction
-        if (node.nodeType === 7 || node.nodeType === 8) {
+        if (node.nodeType === 7 || node.nodeType === 8 || node.nodeType === 13) {
             return node.nodeValue || '';
         }
 

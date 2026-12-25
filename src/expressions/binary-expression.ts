@@ -185,8 +185,8 @@ export class XPathBinaryExpression extends XPathExpression {
     private getStringValue(node: any): string {
         if (!node) return '';
 
-        // Text node or attribute
-        if (node.nodeType === 3 || node.nodeType === 4 || node.nodeType === 2) {
+        // Attribute, text, CDATA section, processing instruction, comment or namespace node
+        if ([2, 3, 4, 7, 8, 13].includes(node.nodeType)) {
             return node.nodeValue || node.textContent || '';
         }
 
