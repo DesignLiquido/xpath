@@ -336,4 +336,16 @@ describe('Namespace axis (feature-flagged)', () => {
         // Should count all namespace nodes (foo, default, xml)
         expect(result).toBeGreaterThanOrEqual(2); // At least foo and xml
     });
+
+    it('uses the namespace nodes of the node model, when it has them', () => {
+        const element: any = createElementWithNamespaces();
+        const own = { nodeType: 13, nodeName: 'own', localName: 'own', nodeValue: 'urn:own', parentNode: element };
+        element.getNamespaceNodes = () => [own];
+
+        const context: XPathContext = { node: element, position: 1, size: 1 };
+        const evaluate = (expression: string) => parse(expression, true).evaluate(context) as any;
+        expect(evaluate('namespace::*')[0]).toBe(own);
+        expect(evaluate("namespace::*[. = 'urn:own']")).toEqual([own]);
+        expect(evaluate('count(namespace::own | namespace::*)')).toBe(1);
+    });
 });

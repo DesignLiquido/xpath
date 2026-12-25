@@ -1148,7 +1148,8 @@ export class XPathFunctionCall extends XPathExpression {
     }
 
     private getNodeArg(args: XPathResult[], context: XPathContext): XPathNode | undefined {
-        if (args.length > 0 && Array.isArray(args[0]) && args[0].length > 0) {
+        if (args.length > 0 && Array.isArray(args[0])) {
+            // An empty node-set has no name: it doesn't stand for the context node.
             return args[0][0];
         }
         if (args.length === 0 && hasNonNodeContextItem(context)) {
