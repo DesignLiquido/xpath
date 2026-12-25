@@ -5,6 +5,7 @@
  */
 
 const ATTRIBUTE_NODE = 2;
+const NAMESPACE_NODE = 13;
 const ATTRIBUTE_RANK_OFFSET = Number.MAX_SAFE_INTEGER / 2;
 
 /** The node's parent, falling back to `ownerElement` for DOM attributes. */
@@ -13,8 +14,8 @@ function parentOf(node: any): any {
 }
 
 /**
- * The node's rank among its parent's children. Attributes rank before child
- * nodes, as XPath requires.
+ * The node's rank among its parent's children. Namespace nodes rank before
+ * attributes, and attributes before child nodes, as XPath requires.
  */
 function rankInParent(node: any, parent: any): number {
     const childIndex = Array.from(parent?.childNodes || []).indexOf(node);
@@ -24,6 +25,11 @@ function rankInParent(node: any, parent: any): number {
         // them in `childNodes`. Either way, shift them ahead of every child.
         const attributeIndex = Array.from(parent?.attributes || []).indexOf(node);
         return (attributeIndex >= 0 ? attributeIndex : childIndex) - ATTRIBUTE_RANK_OFFSET;
+    }
+
+    // Namespace nodes are not children. Their relative order depends on the implementation.
+    if (node?.nodeType === NAMESPACE_NODE) {
+        return -Number.MAX_SAFE_INTEGER;
     }
 
     return childIndex;

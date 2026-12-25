@@ -355,7 +355,8 @@ describe('Built-in Functions - Comprehensive Coverage', () => {
             const nodes = buildNodeTree([{ tag: 'element', nsuri: 'http://example.com' }]);
             const expr = parser.parse('namespace-uri(//element)');
             const result = expr.evaluate(context.withNodes(nodes));
-            expect([null, undefined, 'http://example.com']).toContain(result);
+            // The element is the root of its tree, so `//element` is empty.
+            expect(result).toBe('');
         });
 
         test('node-name() function', () => {

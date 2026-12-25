@@ -18,9 +18,9 @@ export function getStringValueFromNode(node: any): string | null {
     if (typeof node !== 'object') return null;
     if (typeof node.nodeType !== 'number') return null;
 
-    // Attribute, text, CDATA section, processing instruction or comment node —
+    // Attribute, text, CDATA section, processing instruction, comment or namespace node —
     // value is stored directly in nodeValue
-    if ([2, 3, 4, 7, 8].includes(node.nodeType)) {
+    if ([2, 3, 4, 7, 8, 13].includes(node.nodeType)) {
         const v = node.nodeValue;
         return (v !== null && v !== undefined && v !== 'null') ? String(v) : '';
     }

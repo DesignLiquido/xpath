@@ -20,4 +20,10 @@ export interface XPathNode {
     // Optional methods for DOM compatibility
     getAttribute?(name: string): string | null;
     compareDocumentPosition?(other: XPathNode): number;
+
+    /**
+     * The namespace nodes of an element, for the `namespace` axis. Implement it to return
+     * the same nodes each time: otherwise, they are created for each evaluation.
+     */
+    getNamespaceNodes?(): XPathNode[];
 }

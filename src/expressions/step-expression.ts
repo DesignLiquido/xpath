@@ -291,6 +291,7 @@ export class XPathStep extends XPathExpression {
 
     private getNamespaceNodes(node: any): any[] {
         if (!node || node.nodeType !== 1) return [];
+        if (typeof node.getNamespaceNodes === 'function') return node.getNamespaceNodes();
 
         const namespaces: Record<string, string> = {};
 
