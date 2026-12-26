@@ -81,16 +81,47 @@ const toNumberValue = (arg: any): number => {
     return items.length === 0 ? NaN : Number(items[0]);
 };
 
+const isXPath1 = (context: XPathContext): boolean =>
+    (context?.xpathVersion ?? context?.xsltVersion ?? '1.0') === '1.0';
+
+/** The number that a string has, by the rules of xs:double, or null if it has none. */
+const parseDouble = (text: string): number | null => {
+    const value = text.replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, '');
+    if (/^[+-]?INF$/.test(value)) return value.startsWith('-') ? -Infinity : Infinity;
+    if (value === 'NaN') return NaN;
+    return /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(value) ? Number(value) : null;
+};
+
 /**
  * The items for fn:sum, fn:avg, fn:min and fn:max. The value of a node has no type, so
- * it counts as a number: NaN if it is not one.
+ * it counts as a number. It is an error if it is not one, or NaN in XPath 1.0.
  */
-const toAggregateItems = (arg: any): any[] =>
+const toAggregateItems = (context: XPathContext, name: string, arg: any): any[] =>
     (arg === null || arg === undefined ? [] : Array.isArray(arg) ? arg : [arg]).map((item: any) => {
         const value = atomizeItem(item);
         if (typeof item?.nodeType !== 'number') return value;
-        return String(value).trim() === '' ? NaN : Number(value);
+        const number = parseDouble(String(value));
+        if (number === null && !isXPath1(context)) {
+            throw new XPathDynamicError('FORG0001', `${name}(): "${value}" is not a number`);
+        }
+        return number ?? NaN;
     });
+
+/** The items for fn:sum and fn:avg, which can't have text that is not a number. */
+const toNumericItems = (context: XPathContext, name: string, arg: any): any[] => {
+    const items = toAggregateItems(context, name, arg);
+    const text = items.find((item) => typeof item === 'string' && parseDouble(item) === null);
+    if (text !== undefined && !isXPath1(context)) {
+        throw new XPathDynamicError('FORG0006', `${name}(): "${text}" is not a number`);
+    }
+    return items;
+};
+
+/** The items for fn:min and fn:max, which can't have both numbers and other text. */
+const toComparableItems = (context: XPathContext, name: string, arg: any): any[] => {
+    const items = toAggregateItems(context, name, arg);
+    return items.some((item) => typeof item === 'number') ? toNumericItems(context, name, items) : items;
+};
 
 /** Casts the argument of a constructor function called by reference, as in `xs:integer#1`. */
 const castArgument = (arg: any, typeName: string): any => {
@@ -169,20 +200,24 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         }
         return result;
     },
-    replace: (_ctx, input, pattern, replacement) => {
-        const regex = new RegExp(toStringValue(pattern), 'g');
-        return toStringValue(input).replace(regex, toStringValue(replacement));
+    'substring-before': (_ctx, str, sub) => {
+        const index = toStringValue(str).indexOf(toStringValue(sub));
+        return index === -1 ? '' : toStringValue(str).slice(0, index);
     },
-    matches: (_ctx, input, pattern) => {
-        const regex = new RegExp(toStringValue(pattern));
-        return regex.test(toStringValue(input));
+    'substring-after': (_ctx, str, sub) => {
+        const index = toStringValue(str).indexOf(toStringValue(sub));
+        return index === -1 ? '' : toStringValue(str).slice(index + toStringValue(sub).length);
     },
-    tokenize: (_ctx, input, pattern = '\\s+') => {
-        const regex = new RegExp(toStringValue(pattern));
-        return toStringValue(input)
-            .split(regex)
-            .filter((s) => s.length > 0);
-    },
+    replace: (_ctx, input, pattern, replacement, flags?) =>
+        STR.replace(toStringValue(input), toStringValue(pattern), toStringValue(replacement), toStringValue(flags)),
+    matches: (_ctx, input, pattern, flags?) =>
+        STR.matches(toStringValue(input), toStringValue(pattern), toStringValue(flags)),
+    tokenize: (_ctx, input, pattern?, flags?) =>
+        STR.tokenize(
+            toStringValue(input),
+            pattern === undefined ? undefined : toStringValue(pattern),
+            toStringValue(flags)
+        ),
     'codepoints-to-string': (_ctx, arg) => STR.codepointsToString(atomizeSequence(arg)),
     'string-to-codepoints': (_ctx, arg) => STR.stringToCodepoints(toStringValue(arg)),
     'normalize-unicode': (_ctx, arg, ...form) =>
@@ -225,10 +260,10 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     // Sequence functions
     count: (_ctx, seq) =>
         Array.isArray(seq) ? seq.length : seq === null || seq === undefined ? 0 : 1,
-    sum: (_ctx, seq, zero?) => SEQ.sum(toAggregateItems(seq), zero),
-    avg: (_ctx, seq) => NUM.avg(toAggregateItems(seq)),
-    min: (_ctx, seq, collation?) => NUM.min(toAggregateItems(seq), collation),
-    max: (_ctx, seq, collation?) => NUM.max(toAggregateItems(seq), collation),
+    sum: (ctx, seq, zero?) => SEQ.sum(toNumericItems(ctx, 'sum', seq), zero),
+    avg: (ctx, seq) => NUM.avg(toNumericItems(ctx, 'avg', seq)),
+    min: (ctx, seq, collation?) => NUM.min(toComparableItems(ctx, 'min', seq), collation),
+    max: (ctx, seq, collation?) => NUM.max(toComparableItems(ctx, 'max', seq), collation),
     empty: (_ctx, seq) => {
         if (seq === null || seq === undefined) return true;
         if (Array.isArray(seq)) return seq.length === 0;
@@ -402,7 +437,8 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'json-to-xml': JSONF.jsonToXml,
 
     // String functions (XPath 3.0 additions)
-    'analyze-string': STR30.analyzeString,
+    'analyze-string': (ctx, input, pattern, flags?) =>
+        STR30.analyzeString(ctx, toStringValue(input), toStringValue(pattern), toStringValue(flags)),
     'format-integer': STR30.formatInteger,
     'format-number': STR30.formatNumber,
 
@@ -521,6 +557,32 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
  */
 const FUNCTION_ARITY: Record<string, [number, number]> = {
     concat: [2, Infinity],
+    'upper-case': [1, 1],
+    'lower-case': [1, 1],
+    contains: [2, 3],
+    'starts-with': [2, 3],
+    'ends-with': [2, 3],
+    'substring-before': [2, 3],
+    'substring-after': [2, 3],
+    translate: [3, 3],
+    abs: [1, 1],
+    ceiling: [1, 1],
+    floor: [1, 1],
+    true: [0, 0],
+    false: [0, 0],
+    not: [1, 1],
+    boolean: [1, 1],
+    count: [1, 1],
+    sum: [1, 2],
+    avg: [1, 1],
+    min: [1, 2],
+    max: [1, 2],
+    empty: [1, 1],
+    exists: [1, 1],
+    reverse: [1, 1],
+    'distinct-values': [1, 2],
+    position: [0, 0],
+    last: [0, 0],
     substring: [2, 3],
     'string-join': [1, 2],
     'normalize-space': [0, 1],
@@ -749,6 +811,33 @@ export function getBuiltInFunction(
  */
 export function getBuiltInFunctionArity(name: string): [number, number] | undefined {
     return FUNCTION_ARITY[name];
+}
+
+/** The functions that only `XPathFunctionCall` has, since they can't be called by reference. */
+const CALL_ONLY_FUNCTIONS = ['regex-group', 'current-group', 'current-grouping-key'];
+
+const PREFIXES: Record<string, string> = {
+    'http://www.w3.org/2005/xpath-functions': '',
+    'http://www.w3.org/2005/xpath-functions/math': 'math:',
+    'http://www.w3.org/2005/xpath-functions/array': 'array:',
+    'http://www.w3.org/2005/xpath-functions/map': 'map:',
+    'http://www.w3.org/2001/XMLSchema': 'xs:',
+};
+
+/**
+ * Whether a function of this library can be called.
+ * @param name The name, as in a call: `max`, `fn:max`, `math:pi` or `Q{uri}name`.
+ * @param arity The number of arguments. Without it, any number is accepted.
+ */
+export function isFunctionAvailable(name: string, arity?: number): boolean {
+    const [, uri, localName] = /^Q\{([^{}]*)\}(.+)$/.exec(name) ?? [];
+    const key = uri === undefined ? name.replace(/^fn:/, '') : `${PREFIXES[uri.trim()] ?? `{${uri}}`}${localName}`;
+    const has = (functions: object) => Object.prototype.hasOwnProperty.call(functions, key);
+    if (!has(BUILT_IN_FUNCTIONS) && !CALL_ONLY_FUNCTIONS.includes(key)) {
+        return false;
+    }
+    const [minimum, maximum] = has(FUNCTION_ARITY) ? FUNCTION_ARITY[key] : [0, Infinity];
+    return arity === undefined || (arity >= minimum && arity <= maximum);
 }
 
 export class XPathFunctionCall extends XPathExpression {
@@ -1225,8 +1314,7 @@ export class XPathFunctionCall extends XPathExpression {
         // XPath 1.0 §4.4: the sum of number(string-value) over the nodes. A node
         // whose value is not a number makes the whole sum NaN, as in IEEE 754.
         const nodeSet = args[0];
-        const isXPath1 = (context.xpathVersion ?? context.xsltVersion ?? '1.0') === '1.0';
-        if (nodeSet === null || nodeSet === undefined || (!Array.isArray(nodeSet) && isXPath1)) {
+        if (nodeSet === null || nodeSet === undefined || (!Array.isArray(nodeSet) && isXPath1(context))) {
             return args[1] ?? 0;
         }
         const items: any[] = Array.isArray(nodeSet) ? nodeSet : [nodeSet];
@@ -1236,6 +1324,7 @@ export class XPathFunctionCall extends XPathExpression {
         const dateResult = aggregateDates('sum', items);
         if (dateResult !== undefined) return dateResult;
 
+        toNumericItems(context, 'sum', items);
         return items.reduce(
             (acc: number, node: XPathNode) =>
                 acc + this.parseXPathNumber(this.getNodeStringValue(node), context),

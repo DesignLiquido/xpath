@@ -7,7 +7,7 @@
 import { XPathContext, XPathResult } from '../context';
 import { XPathDynamicError } from '../errors';
 import { compareStrings } from './numeric-functions';
-import { translateXPathRegex, handleExtendedMode } from '../expressions/regex-parser';
+import { countGroups, createRegex } from '../expressions/regex-parser';
 
 /**
  * fn:upper-case($arg as xs:string?) as xs:string
@@ -52,16 +52,7 @@ export function endsWith(arg1: XPathResult, arg2: XPathResult): boolean {
  * Returns true if the input string matches the regular expression.
  */
 export function matches(input: XPathResult, pattern: XPathResult, flags?: XPathResult): boolean {
-    const str = toString(input);
-    const patternStr = toString(pattern);
-    const flagsStr = flags !== undefined ? toString(flags) : '';
-
-    try {
-        const regex = createRegex(patternStr, flagsStr);
-        return regex.test(str);
-    } catch (e) {
-        throw new Error(`FORX0002: Invalid regular expression: ${patternStr}`);
-    }
+    return createRegex(toString(pattern), toString(flags)).test(toString(input));
 }
 
 /**
@@ -75,62 +66,68 @@ export function replace(
     replacement: XPathResult,
     flags?: XPathResult
 ): string {
-    const str = toString(input);
-    const patternStr = toString(pattern);
+    const flagsStr = toString(flags);
+    const regex = createSeparatorRegex(toString(pattern), flagsStr);
     const replacementStr = toString(replacement);
-    const flagsStr = flags !== undefined ? toString(flags) : '';
-
-    // Check for invalid replacement string (unescaped $ not followed by digit)
-    if (/\$(?![0-9\\])/.test(replacementStr)) {
-        throw new Error(`FORX0004: Invalid replacement string: ${replacementStr}`);
+    if (flagsStr.includes('q')) {
+        return toString(input).replace(regex, () => replacementStr);
     }
 
-    try {
-        // Always use global replacement in XPath
-        const regex = createRegex(patternStr, flagsStr + 'g');
-        // Convert XPath replacement syntax to JavaScript
-        const jsReplacement = convertReplacementString(replacementStr);
-        return str.replace(regex, jsReplacement);
-    } catch (e) {
-        if ((e as Error).message.startsWith('FORX')) throw e;
-        throw new Error(`FORX0002: Invalid regular expression: ${patternStr}`);
+    if (!/^(?:[^\\$]|\\[\\$]|\$\d)*$/.test(replacementStr)) {
+        throw new XPathDynamicError(
+            'FORX0004',
+            `Invalid replacement "${replacementStr}": "$" must be before a digit, and "\\" before "$" or "\\"`
+        );
     }
+    const groupCount = countGroups(regex);
+    return toString(input).replace(regex, (...groups: any[]) =>
+        replacementStr.replace(/\\(.)|\$(\d+)/g, (_part, escaped: string | undefined, digits: string) => {
+            if (escaped) {
+                return escaped;
+            }
+            // `$12` is the group 12, or the group 1 before a 2 if there are not that many.
+            let length = digits.length;
+            while (length > 1 && Number(digits.slice(0, length)) > groupCount) {
+                length--;
+            }
+            const group = Number(digits.slice(0, length));
+            return (group <= groupCount ? groups[group] ?? '' : '') + digits.slice(length);
+        })
+    );
 }
 
 /**
+ * fn:tokenize($input as xs:string?) as xs:string*
  * fn:tokenize($input as xs:string?, $pattern as xs:string) as xs:string*
  * fn:tokenize($input as xs:string?, $pattern as xs:string, $flags as xs:string) as xs:string*
- * Splits a string into a sequence of strings using a regular expression pattern.
+ * Splits a string at each match of the pattern. A match at the start or at the end, or next to
+ * another, gives an empty string. Without the pattern, it gives the words of the string.
  */
-export function tokenize(input: XPathResult, pattern: XPathResult, flags?: XPathResult): string[] {
+export function tokenize(input: XPathResult, pattern?: XPathResult, flags?: XPathResult): string[] {
     const str = toString(input);
+    if (pattern === undefined) {
+        return str.split(/[\t\n\r ]+/).filter((word) => word !== '');
+    }
+
+    const regex = createSeparatorRegex(toString(pattern), toString(flags));
     if (str === '') return [];
 
-    const patternStr = toString(pattern);
-    const flagsStr = flags !== undefined ? toString(flags) : '';
-
-    // Empty pattern is an error
-    if (patternStr === '') {
-        throw new Error(`FORX0003: Regular expression matches zero-length string`);
+    const tokens: string[] = [];
+    let start = 0;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(str))) {
+        tokens.push(str.slice(start, match.index));
+        start = regex.lastIndex;
     }
+    return [...tokens, str.slice(start)];
+}
 
-    try {
-        const regex = createRegex(patternStr, flagsStr + 'g');
-
-        // Check if pattern matches empty string
-        if (regex.test('')) {
-            throw new Error(`FORX0003: Regular expression matches zero-length string`);
-        }
-
-        const result = str.split(regex);
-        // Remove empty strings from start and end
-        while (result.length > 0 && result[0] === '') result.shift();
-        while (result.length > 0 && result[result.length - 1] === '') result.pop();
-        return result;
-    } catch (e) {
-        if ((e as Error).message.startsWith('FORX')) throw e;
-        throw new Error(`FORX0002: Invalid regular expression: ${patternStr}`);
+/** Creates a regular expression that finds all matches. It can't match the empty string. */
+export function createSeparatorRegex(pattern: string, flags: string): RegExp {
+    if (createRegex(pattern, flags).test('')) {
+        throw new XPathDynamicError('FORX0003', `The regular expression "${pattern}" matches the empty string`);
     }
+    return createRegex(pattern, flags, 'g');
 }
 
 /**
@@ -289,69 +286,4 @@ function toString(value: XPathResult): string {
         return (value as { textContent?: string }).textContent ?? '';
     }
     return String(value);
-}
-
-/**
- * Creates a JavaScript RegExp from XPath regex pattern and flags.
- */
-function createRegex(pattern: string, flags: string): RegExp {
-    // Convert XPath flags to JavaScript flags
-    let jsFlags = '';
-    let dotAll = false;
-    let multiline = false;
-    let caseInsensitive = false;
-    let extended = false;
-
-    for (const flag of flags) {
-        switch (flag) {
-            case 's': // dot-all: . matches newline
-                dotAll = true;
-                break;
-            case 'm': // multi-line: ^ and $ match line boundaries
-                multiline = true;
-                jsFlags += 'm';
-                break;
-            case 'i': // case-insensitive
-                caseInsensitive = true;
-                jsFlags += 'i';
-                break;
-            case 'x': // extended: whitespace in pattern is ignored
-                extended = true;
-                break;
-            case 'g': // global (used internally)
-                jsFlags += 'g';
-                break;
-            default:
-                throw new Error(`FORX0001: Invalid flag: ${flag}`);
-        }
-    }
-
-    // Handle extended mode - remove whitespace and comments
-    let processedPattern = pattern;
-    if (extended) {
-        processedPattern = handleExtendedMode(processedPattern);
-    }
-
-    // Translate XPath regex features to JavaScript
-    processedPattern = translateXPathRegex(processedPattern);
-
-    // Handle dot-all mode
-    if (dotAll) {
-        // Replace unescaped . with [\s\S]
-        processedPattern = processedPattern.replace(/(?<!\\)\./g, '[\\s\\S]');
-    }
-
-    return new RegExp(processedPattern, jsFlags);
-}
-
-/**
- * Converts XPath replacement string syntax to JavaScript.
- */
-function convertReplacementString(replacement: string): string {
-    // XPath uses $0 for whole match, $1-$9 for groups
-    // JavaScript uses $& for whole match, $1-$9 for groups
-    return replacement
-        .replace(/\$0/g, '$&')
-        .replace(/\\\$/g, '$$$$') // Escape \$ to $$
-        .replace(/\\\\/g, '\\'); // Unescape \\
 }

@@ -14,6 +14,7 @@
 import { XPath20Parser } from '../../src/parser';
 import { XPathLexer } from '../../src/lexer';
 import { XPathContext } from '../../src/context';
+import { createRegex } from '../../src/expressions/regex-parser';
 
 const lexer = new XPathLexer('2.0');
 const parser = new XPath20Parser();
@@ -140,7 +141,7 @@ describe('Regular Expression Functions', () => {
         });
 
         it('should handle regex pattern', () => {
-            const result = evaluate("tokenize('a1b2c3', '[0-9]')");
+            const result = evaluate("tokenize('a1b2c', '[0-9]')");
             expect(Array.isArray(result)).toBe(true);
             expect(result.join(',')).toBe('a,b,c');
         });
@@ -157,11 +158,14 @@ describe('Regular Expression Functions', () => {
             expect(result.length).toBeGreaterThan(1);
         });
 
-        it('should remove empty tokens from edges', () => {
-            const result = evaluate("tokenize('-a-b-c-', '-')");
-            expect(Array.isArray(result)).toBe(true);
-            expect(result.length).toBe(3);
-            expect(result.join(',')).toBe('a,b,c');
+        it('should keep the empty tokens', () => {
+            expect(evaluate("tokenize('-a--b-', '-')")).toEqual(['', 'a', '', 'b', '']);
+            expect(evaluate("tokenize('abracadabra', '(ab)|(a)')")).toEqual(['', 'r', 'c', 'd', 'r', '']);
+        });
+
+        it('should give the words without a pattern', () => {
+            expect(evaluate("tokenize('  a b  c ')")).toEqual(['a', 'b', 'c']);
+            expect(evaluate("tokenize(' ')")).toEqual([]);
         });
 
         it('should handle complex splitting', () => {
@@ -417,5 +421,112 @@ describe('Regular Expression Functions', () => {
             const result3 = evaluate("matches('hello', 'l+')");
             expect(result3).toBe(true); // contains 'll'
         });
+    });
+
+    describe('Flags', () => {
+        it.each([
+            ["matches('HELLO', 'hello', 'i')", true],
+            ["matches('ab', 'a b', 'x')", true],
+            ["matches('a b', 'a[ ]b', 'x')", true],
+            // `#` does not start a comment.
+            ["matches('a', 'a # c', 'x')", false],
+            ["matches('axb', 'a.b', 'q')", false],
+            ["matches('A.B', 'a.b', 'qi')", true],
+            ["replace('a.b', '.', '$1\\', 'q')", 'a$1\\b'],
+            ["replace('Aa', 'a', 'x', 'i')", 'xx'],
+            ["tokenize('1a2A3', 'a', 'i')", ['1', '2', '3']],
+        ])('%s', (expression, expected) => {
+            expect(evaluate(expression)).toEqual(expected);
+        });
+
+        it('apply to line endings', () => {
+            const variables = { text: 'a\nb' };
+            expect(evaluate("matches($text, '^b')", { variables })).toBe(false);
+            expect(evaluate("matches($text, '^b', 'm')", { variables })).toBe(true);
+            expect(evaluate("matches($text, 'a.b')", { variables })).toBe(false);
+            expect(evaluate("matches($text, 'a.b', 's')", { variables })).toBe(true);
+        });
+    });
+
+    describe('XPath syntax', () => {
+        const isMatch = (text: string, pattern: string) => createRegex(`^(?:${pattern})$`).test(text);
+
+        it.each([
+            // Names
+            ['a-1.b', '\\i\\c*', true],
+            ['1a', '\\i\\c*', false],
+            ['a:b', '[\\i-[:]][\\c-[:]]*', false],
+            ['1', '\\I', true],
+            ['a', '\\C', false],
+            ['1', '[\\I]', true],
+            ['a', '[^\\I]', true],
+            // Subtractions
+            ['bcd', '[a-z-[aeiou]]+', true],
+            ['bad', '[a-z-[aeiou]]+', false],
+            ['A', '[^a-z-[0-9]]', true],
+            ['5', '[^a-z-[0-9]]', false],
+            ['amz', '[a-z-[b-y-[m]]]+', true],
+            ['c', '[a-z-[b-y-[m]]]+', false],
+            // Unicode
+            ['\u0663', '\\d', true],
+            ['\u00e9\u0436', '\\w+', true],
+            ['_', '\\w', false],
+            ['_', '\\W', true],
+            ['a_b', '[\\w_]+', true],
+            ['_', '[^\\w_]', false],
+            ['\u00a0', '\\s', false],
+            ['A1', '[\\p{Lu}\\d]+', true],
+            ['1', '\\P{L}', true],
+            ['\u03b1', '\\p{IsGreek}', true],
+            ['a', '\\p{IsGreek}', false],
+            ['\u00e9a', '[\\P{IsBasicLatin}a]+', true],
+            ['\u{1F600}', '.', true],
+            // Groups
+            ['aa', '(a)\\1', true],
+            // There is only one group, so `\12` is `\1` and a 2.
+            ['aa2', '(a)\\12', true],
+            // Others
+            ['-', '[+-]', true],
+            ['aaa', 'a{2,3}', true],
+            ['a{', 'a{', true],
+            ['/"', '\\/\\"', true],
+            // JavaScript syntax still works.
+            ['ab', '\\ba(?=b)b\\b', true],
+        ])('"%s" and %s', (text, pattern, expected) => {
+            expect(isMatch(text, pattern)).toBe(expected);
+        });
+
+        it.each(['[a', '(a', 'a)', '*', 'a\\', '[]', '[z-a]', '\\y', '[a-\\d]', '\\1', '\\p{Foo}', '\\p{IsFoo}', '[a-z-[a]b]'])(
+            '%s is not valid',
+            (pattern) => {
+                expect(() => createRegex(pattern)).toThrow(expect.objectContaining({ code: 'FORX0002' }));
+            }
+        );
+    });
+
+    describe('Replacement', () => {
+        it.each([
+            ["replace('ab', '(a)(b)', '$2$1$0')", 'baab'],
+            // There are two groups, so `$12` is `$1` and a 2.
+            ["replace('ab', '(a)(b)', '$12')", 'a2'],
+            ["replace('ab', '(a)(b)', '[$3]')", '[]'],
+            ["replace('ab', 'a|(b)', '[$1]')", '[][b]'],
+            ["replace('a', 'a', '\\$1\\\\')", '$1\\'],
+            ["replace('a', 'a', '$0&amp;')", 'a&amp;'],
+        ])('%s', (expression, expected) => {
+            expect(evaluate(expression)).toBe(expected);
+        });
+    });
+
+    it.each([
+        ["matches('a', 'a', 'g')", 'FORX0001'],
+        ["matches('a', '[')", 'FORX0002'],
+        ["replace('a', 'a*', 'b')", 'FORX0003'],
+        ["tokenize('a', 'x?')", 'FORX0003'],
+        ["analyze-string('a', 'x?')", 'FORX0003'],
+        ["replace('a', 'a', '$')", 'FORX0004'],
+        ["replace('a', 'a', '\\n')", 'FORX0004'],
+    ])('%s fails with %s', (expression, code) => {
+        expect(() => evaluate(expression)).toThrow(expect.objectContaining({ code }));
     });
 });

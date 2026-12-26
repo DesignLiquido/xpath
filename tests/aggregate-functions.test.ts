@@ -1,3 +1,6 @@
+import { isFunctionAvailable } from '../src/expressions/function-call-expression';
+import { XPathLexer } from '../src/lexer';
+import { XPath20Parser } from '../src/parser';
 import { deepEqual, distinctValues, indexOf, sum } from '../src/functions/sequence-functions';
 import { avg, min, max } from '../src/functions/numeric-functions';
 import { castAs } from '../src/types';
@@ -78,5 +81,60 @@ describe('Aggregate functions on dates and durations', () => {
         expect(max([true, false])).toBe(true);
         expect(min([true, false])).toBe(false);
         expect(max([1, NaN])).toBeNaN();
+    });
+});
+
+describe('Text in aggregate functions', () => {
+    const evaluate = (expression: string, context: any = { xpathVersion: '2.0' }) =>
+        new XPath20Parser().parse(new XPathLexer('2.0').scan(expression)).evaluate({
+            ...context,
+            variables: { n: [{ nodeType: 3, nodeName: '#text', nodeValue: 'x' }] },
+        });
+
+    it.each([
+        ["sum((1, 'x'))", 'FORG0006'],
+        ["avg(('1', 'x'))", 'FORG0006'],
+        ["max((1, 'x'))", 'FORG0006'],
+        ["min(('x', 1))", 'FORG0006'],
+        ['sum($n)', 'FORG0001'],
+        ['fn:sum($n)', 'FORG0001'],
+        ['avg($n)', 'FORG0001'],
+        ['max($n)', 'FORG0001'],
+        ['min($n)', 'FORG0001'],
+    ])('%s fails with %s', (expression, code) => {
+        expect(() => evaluate(expression)).toThrow(expect.objectContaining({ code }));
+    });
+
+    it.each([
+        ["max(('b', 'x', 'a'))", 'x'],
+        ["min(('b', 'x', 'a'))", 'a'],
+        ["sum((1, 'NaN'))", NaN],
+    ])('%s is %s', (expression, expected) => {
+        expect(evaluate(expression)).toEqual(expected);
+    });
+
+    it('is NaN in XPath 1.0', () => {
+        expect(evaluate('sum($n)', { xpathVersion: '1.0' })).toBeNaN();
+        expect(evaluate('avg($n)', { xpathVersion: '1.0' })).toBeNaN();
+    });
+});
+
+describe('isFunctionAvailable()', () => {
+    it.each([
+        ['max', undefined, true],
+        ['fn:max', 2, true],
+        ['max', 3, false],
+        ['concat', 20, true],
+        ['true', 1, false],
+        ['Q{http://www.w3.org/2005/xpath-functions}max', 1, true],
+        ['Q{http://www.w3.org/2005/xpath-functions/math}pi', 0, true],
+        ['Q{urn:x}max', undefined, false],
+        ['map:get', 2, true],
+        ['xs:date', 1, true],
+        ['current-group', 0, true],
+        ['nope', undefined, false],
+        ['constructor', undefined, false],
+    ])('%s with %s arguments is %s', (name, arity, expected) => {
+        expect(isFunctionAvailable(name, arity)).toBe(expected);
     });
 });
