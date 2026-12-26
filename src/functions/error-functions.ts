@@ -7,6 +7,7 @@
 
 import { XPathResult } from '../context';
 import { XPathDynamicError, formatError } from '../errors';
+import { isXPathQName } from '../types';
 
 /** Default error code when none is supplied (per spec) */
 const DEFAULT_ERROR_CODE = 'FOER0000';
@@ -37,7 +38,14 @@ export function errorFn(
         }
     }
 
-    throw new XPathDynamicError(errCode, msg);
+    const error = new XPathDynamicError(errCode, msg);
+    const qname: any = Array.isArray(code) ? code[0] : code;
+    if (isXPathQName(qname) && qname.namespaceURI) {
+        error.namespaceUri = qname.namespaceURI;
+    } else if (codeStr?.startsWith('{')) {
+        error.namespaceUri = codeStr.substring(1, codeStr.indexOf('}'));
+    }
+    throw error;
 }
 
 function toString(value?: XPathResult): string {

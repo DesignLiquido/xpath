@@ -5,6 +5,8 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
+import { XPathDynamicError } from '../errors';
+import { compareStrings } from './numeric-functions';
 import { translateXPathRegex, handleExtendedMode } from '../expressions/regex-parser';
 
 /**
@@ -156,7 +158,7 @@ export function normalizeUnicode(arg: XPathResult, form?: XPathResult): string {
 
     const jsForm = formMap[normForm];
     if (!jsForm) {
-        throw new Error(`FOCH0003: Unsupported normalization form: ${normForm}`);
+        throw new XPathDynamicError('FOCH0003', `Unsupported normalization form: ${normForm}`);
     }
 
     return str.normalize(jsForm);
@@ -174,16 +176,15 @@ export function codepointsToString(arg: XPathResult): string {
     const chars: string[] = [];
     for (const cp of codepoints) {
         const codepoint = Number(cp);
-        if (!Number.isInteger(codepoint) || codepoint < 0 || codepoint > 0x10ffff) {
-            throw new Error(`FOCH0001: Invalid codepoint: ${cp}`);
-        }
-        // Check for invalid XML characters
-        if (
-            codepoint === 0 ||
-            (codepoint >= 0xd800 && codepoint <= 0xdfff) ||
-            (codepoint >= 0xfffe && codepoint <= 0xffff)
-        ) {
-            throw new Error(`FOCH0001: Codepoint not valid in XML: ${codepoint}`);
+        // The characters that XML 1.0 allows
+        const isValid =
+            Number.isInteger(codepoint) &&
+            ([0x9, 0xa, 0xd].includes(codepoint) ||
+                (codepoint >= 0x20 && codepoint <= 0xd7ff) ||
+                (codepoint >= 0xe000 && codepoint <= 0xfffd) ||
+                (codepoint >= 0x10000 && codepoint <= 0x10ffff));
+        if (!isValid) {
+            throw new XPathDynamicError('FOCH0001', `Code point not valid in XML: ${cp}`);
         }
         chars.push(String.fromCodePoint(codepoint));
     }
@@ -239,19 +240,7 @@ export function compare(
     const str1 = toString(comparand1);
     const str2 = toString(comparand2);
 
-    // Use collation if provided (simplified - using localeCompare)
-    if (collation !== undefined) {
-        const collationStr = toString(collation);
-        // For now, we just use default locale comparison
-        // A full implementation would parse the collation URI
-        const result = str1.localeCompare(str2);
-        return result < 0 ? -1 : result > 0 ? 1 : 0;
-    }
-
-    // Default: Unicode codepoint collation
-    if (str1 < str2) return -1;
-    if (str1 > str2) return 1;
-    return 0;
+    return Math.sign(compareStrings(str1, str2, collation === undefined ? undefined : toString(collation)));
 }
 
 /**

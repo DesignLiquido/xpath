@@ -1,3 +1,5 @@
+import { XPathLexer } from '../src/lexer';
+import { XPath30Parser } from '../src/parser';
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { createContext } from '../src/context';
 import { collectionFn, docFn, docAvailableFn } from '../src/functions/collection-functions';
@@ -268,5 +270,36 @@ describe('Collection Functions (Phase 9.1)', () => {
             expect(available).toBe(false);
             expect(doc).toBeNull();
         });
+    });
+});
+
+describe('doc(), doc-available() and collection() called from expressions', () => {
+    const document: any = { nodeType: 9, nodeName: '#document', childNodes: [] };
+    const context: any = {
+        availableDocuments: { 'a.xml': document },
+        availableCollections: { c: [document] },
+        defaultCollection: 'c',
+    };
+    const evaluate = (expression: string, ctx: any = context) =>
+        new XPath30Parser().parse(new XPathLexer('3.0').scan(expression)).evaluate(ctx);
+
+    it('use the documents and collections of the context', () => {
+        expect(evaluate("doc('a.xml')")).toEqual([document]);
+        expect(evaluate('doc(())')).toEqual([]);
+        expect(evaluate("doc-available('a.xml')")).toBe(true);
+        expect(evaluate("doc-available('b.xml')")).toBe(false);
+        expect(evaluate('collection()')).toEqual([document]);
+        expect(evaluate("collection('c')")).toEqual([document]);
+    });
+
+    it('doc() fails without the document', () => {
+        expect(() => evaluate("doc('b.xml')")).toThrow(expect.objectContaining({ code: 'FODC0002' }));
+    });
+
+    it('the functions of the caller replace them', () => {
+        const ctx = { ...context, functions: { doc: () => 'mine' } };
+        expect(evaluate("doc('a.xml')", ctx)).toBe('mine');
+        expect(evaluate("fn:doc('a.xml')", ctx)).toBe('mine');
+        expect(evaluate("for-each('a.xml', doc#1)", ctx)).toEqual(['mine']);
     });
 });
