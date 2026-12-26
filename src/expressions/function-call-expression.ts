@@ -851,11 +851,11 @@ export class XPathFunctionCall extends XPathExpression {
             case 'sum':
                 return this.sum(evaluatedArgs, context);
             case 'floor':
-                return Math.floor(Number(evaluatedArgs[0]));
+                return this.roundWith(Math.floor, evaluatedArgs[0], context);
             case 'ceiling':
-                return Math.ceil(Number(evaluatedArgs[0]));
+                return this.roundWith(Math.ceil, evaluatedArgs[0], context);
             case 'round':
-                return Math.round(Number(evaluatedArgs[0]));
+                return this.roundWith(Math.round, evaluatedArgs[0], context);
 
             // JSON functions (XPath 3.1)
             case 'json-to-xml':
@@ -1013,6 +1013,20 @@ export class XPathFunctionCall extends XPathExpression {
         return /^-?(\d+(\.\d*)?|\.\d+)$/.test(trimmed) ? Number(trimmed) : NaN;
     }
 
+    private roundWith(
+        fn: (n: number) => number,
+        arg: XPathResult,
+        context: XPathContext
+    ): XPathResult {
+        const isXPath2 =
+            (context.xpathVersion !== undefined && context.xpathVersion !== '1.0') ||
+            (context.xsltVersion !== undefined && context.xsltVersion !== '1.0');
+        const isEmpty =
+            arg === null || arg === undefined || (Array.isArray(arg) && arg.length === 0);
+        if (isEmpty && isXPath2) return [];
+        return fn(this.toNumber([arg], context));
+    }
+
     private toNumber(args: XPathResult[], context: XPathContext): number {
         const toNumberFromString = (text: string): number => this.parseXPathNumber(text, context);
 
@@ -1032,9 +1046,16 @@ export class XPathFunctionCall extends XPathExpression {
         if (Array.isArray(value)) {
             if (value.length === 0) return NaN;
             const firstNode = value[0];
+            if (typeof firstNode === 'number' || typeof firstNode === 'boolean') {
+                return Number(firstNode);
+            }
             // Get the string value of the node first
             const stringValue = this.getNodeStringValue(firstNode);
             return toNumberFromString(stringValue);
+        }
+
+        if (typeof value === 'object' && value !== null && 'nodeType' in value) {
+            return toNumberFromString(this.getNodeStringValue(value));
         }
 
         if (typeof value === 'string') {
