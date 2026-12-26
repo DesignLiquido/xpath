@@ -1,5 +1,5 @@
 import { XPathContext } from '../context';
-import { castAs } from '../types';
+import { castAs, resolveQNamePrefix } from '../types';
 import { SequenceType, OccurrenceIndicator } from '../types/sequence-type';
 import { XPathExpression } from './expression';
 import { getStringValueFromNode } from './node-utils';
@@ -43,7 +43,8 @@ export class XPathCastableExpression extends XPathExpression {
         }
 
         try {
-            castAs(getStringValueFromNode(item) ?? item, itemType.atomicType.name);
+            const result = castAs(getStringValueFromNode(item) ?? item, itemType.atomicType.name);
+            resolveQNamePrefix(result, context.namespaces);
             return true;
         } catch {
             return false;

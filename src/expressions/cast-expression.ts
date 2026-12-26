@@ -41,11 +41,13 @@ export class XPathCastExpression extends XPathExpression {
         }
 
         const atomicValue = getStringValueFromNode(items[0]) ?? items[0];
+        let result: any;
         try {
-            return resolveQNamePrefix(this.type.cast(atomicValue), context.namespaces);
+            result = this.type.cast(atomicValue);
         } catch {
             throw invalidCastArgument(atomicValue, `xs:${this.type.name}`);
         }
+        return resolveQNamePrefix(result, context.namespaces);
     }
 
     toString(): string {

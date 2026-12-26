@@ -135,7 +135,7 @@ export {
     GMonthTypeImpl,
 } from './gregorian-types';
 export { HexBinaryTypeImpl, Base64BinaryTypeImpl } from './binary-types';
-export { AnyURITypeImpl, QNameTypeImpl, createXPathQName, isXPathQName, resolveQNamePrefix } from './uri-qname-types';
+export { AnyURITypeImpl, QNameTypeImpl, createXPathQName, isXPathQName, parseQName, resolveQNamePrefix } from './uri-qname-types';
 export type { XPathQName } from './uri-qname-types';
 export { aggregateDates, calculateWithDates, getDistinctKey, isNonNumericValue } from './datetime-arithmetic';
 export { getComparableValues, isAtomicObject } from './atomic-object';

@@ -213,7 +213,8 @@ describe('XPath 2.0 Node Functions', () => {
 
             const node = createElementNode('myElement');
             const result = fn!(createContext(), node);
-            expect(result).toBe('myElement');
+            expect(result).toMatchObject({ localName: 'myElement', namespaceURI: '' });
+            expect(String(result)).toBe('myElement');
         });
 
         it('should return null for text nodes', () => {
