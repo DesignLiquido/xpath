@@ -19,7 +19,12 @@ export class XPathVariableReference extends XPathExpression {
             throw unresolvedNameReference(`$${this.name}`, 'variable');
         }
 
-        return context.variables[this.name];
+        // `for`, `some`, `every` and function parameters bind variables to single items.
+        // The other expressions expect nodes in a sequence, as a path gives them.
+        const value = context.variables[this.name];
+        const isNode =
+            value !== null && typeof value === 'object' && 'nodeType' in value && !value.__isMap;
+        return isNode ? [value] : value;
     }
 
     toString(): string {

@@ -408,7 +408,8 @@ export class XPath30Parser extends XPath20Parser {
                     break;
                 }
 
-                // Allow: hyphens, colons, and name tokens (IDENTIFIER, FUNCTION, OPERATOR, LOCATION, NODE_TYPE)
+                // Allow: hyphens, colons, and name tokens (IDENTIFIER, FUNCTION, OPERATOR, LOCATION, NODE_TYPE).
+                // Keywords are only names after a prefix.
                 const isValidQNameChar =
                     tok.type === 'MINUS' ||
                     tok.type === 'COLON' ||
@@ -416,7 +417,9 @@ export class XPath30Parser extends XPath20Parser {
                     tok.type === 'FUNCTION' ||
                     tok.type === 'OPERATOR' ||
                     tok.type === 'LOCATION' ||
-                    tok.type === 'NODE_TYPE';
+                    tok.type === 'NODE_TYPE' ||
+                    (tok.type === 'RESERVED_WORD' &&
+                        this.tokens[this.current + lookAhead - 1].type === 'COLON');
 
                 if (isValidQNameChar) {
                     lookAhead++;
@@ -446,14 +449,7 @@ export class XPath30Parser extends XPath20Parser {
                 const op = this.previous().lexeme;
                 // Peek at the next identifier and include it
                 const nextToken = this.peek();
-                if (
-                    nextToken &&
-                    (nextToken.type === 'IDENTIFIER' ||
-                        nextToken.type === 'FUNCTION' ||
-                        nextToken.type === 'OPERATOR' ||
-                        nextToken.type === 'LOCATION' ||
-                        nextToken.type === 'NODE_TYPE')
-                ) {
+                if (nextToken && this.isNcNameToken(nextToken.type)) {
                     this.advance();
                     name = `${name}${op}${nextToken.lexeme}`;
                 } else {
@@ -490,7 +486,7 @@ export class XPath30Parser extends XPath20Parser {
         if (!this.check('CLOSE_PAREN')) {
             do {
                 this.consume('DOLLAR', "Expected '$' before parameter name");
-                const paramName = this.consume('IDENTIFIER', 'Expected parameter name').lexeme;
+                const paramName = this.parseVariableReferenceName();
 
                 // Optional type annotation
                 let paramType: SequenceType | undefined;

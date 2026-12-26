@@ -215,7 +215,7 @@ function toString(value: unknown): string {
  * Currently supports codepoint collation by default. Other collations fall back to
  * localeCompare with 'en' and sensitivity 'variant'.
  */
-function compareStrings(a: string, b: string, collation?: string): number {
+export function compareStrings(a: string, b: string, collation?: string): number {
     // Default or codepoint collation: simple Unicode codepoint ordering
     if (!collation || collation.endsWith('/collation/codepoint')) {
         if (a === b) return 0;

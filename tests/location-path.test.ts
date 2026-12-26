@@ -787,3 +787,30 @@ describe('Location Path and Step Expression Evaluation', () => {
         });
     });
 });
+
+describe('XPath 2.0 steps', () => {
+    const child = (name: string): any => ({ nodeType: 1, nodeName: name, localName: name, childNodes: [] });
+    const evaluate = (expression: string, context: XPathContext) =>
+        new XPath20Parser().parse(new XPathLexer('2.0').scan(expression)).evaluate(context);
+    const root = child('r');
+    root.childNodes = ['i', 'to', 'for', 'i'].map((name) => ({ ...child(name), parentNode: root }));
+    const [first, to, loop, last] = root.childNodes;
+
+    it('accept predicates after . and ..', () => {
+        expect(evaluate('.[i]', { node: root })).toEqual([root]);
+        expect(evaluate('.[missing]', { node: root })).toEqual([]);
+        expect(evaluate('..[./to]/i[2]', { node: first })).toEqual([last]);
+        expect(evaluate('(1, 2, 3)[.[. > 1]]', { node: root })).toEqual([2, 3]);
+    });
+
+    it('do not accept them in XPath 1.0', () => {
+        expect(() => new XPath10Parser().parse(new XPathLexer('1.0').scan('.[1]'))).toThrow();
+    });
+
+    it('accept keywords as element names after a slash or an axis', () => {
+        expect(evaluate('./to', { node: root })).toEqual([to]);
+        expect(evaluate('child::for', { node: root })).toEqual([loop]);
+        expect(evaluate('.//to', { node: root })).toEqual([to]);
+        expect(evaluate('count(./to) to 2', { node: root })).toEqual([1, 2]);
+    });
+});

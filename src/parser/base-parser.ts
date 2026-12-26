@@ -486,14 +486,24 @@ export abstract class XPathBaseParser {
         return this.check('SLASH') || this.check('DOUBLE_SLASH');
     }
 
+    /**
+     * The predicates after `.` or `..`. XPath 1.0 doesn't allow them;
+     * XPath 2.0+ overrides this.
+     */
+    protected parseAbbreviatedStepPredicates(): XPathExpression[] {
+        return [];
+    }
+
     protected parseStep(): XPathStep {
         // Handle abbreviated steps
         if (this.match('DOT')) {
-            return new XPathStep('self', { type: 'node-type', nodeType: 'node' });
+            const predicates = this.parseAbbreviatedStepPredicates();
+            return new XPathStep('self', { type: 'node-type', nodeType: 'node' }, predicates);
         }
 
         if (this.match('DOT_DOT')) {
-            return new XPathStep('parent', { type: 'node-type', nodeType: 'node' });
+            const predicates = this.parseAbbreviatedStepPredicates();
+            return new XPathStep('parent', { type: 'node-type', nodeType: 'node' }, predicates);
         }
 
         // Parse axis
@@ -614,7 +624,8 @@ export abstract class XPathBaseParser {
             this.check('LOCATION') ||
             this.check('FUNCTION') ||
             this.check('NODE_TYPE') ||
-            this.check('OPERATOR')
+            this.check('OPERATOR') ||
+            this.check('RESERVED_WORD')
         ) {
             const name = this.advance().lexeme;
 
@@ -624,14 +635,8 @@ export abstract class XPathBaseParser {
                     // prefix:* - match any element in namespace
                     return { type: 'wildcard', name: `${name}:*` };
                 }
-                // Local name can also be any of these token types
-                if (
-                    this.check('IDENTIFIER') ||
-                    this.check('LOCATION') ||
-                    this.check('FUNCTION') ||
-                    this.check('NODE_TYPE') ||
-                    this.check('OPERATOR')
-                ) {
+                // No name is reserved after a prefix
+                if (this.isNcNameToken(this.peek()?.type)) {
                     const localName = this.advance().lexeme;
                     return { type: 'name', name: `${name}:${localName}` };
                 }
@@ -779,13 +784,13 @@ export abstract class XPathBaseParser {
             return true;
         }
 
-        // QName: prefix:local followed by '(' (exclude node-type tokens)
+        // QName: prefix:local followed by '('. No name is reserved after a prefix.
         if (this.isFunctionNameToken(first.type) && second?.type === 'COLON') {
             const local = this.tokens[this.current + 2];
             const afterLocal = this.tokens[this.current + 3];
             if (
                 local &&
-                this.isFunctionNameToken(local.type) &&
+                this.isNcNameToken(local.type) &&
                 afterLocal?.type === 'OPEN_PAREN'
             ) {
                 return true;
@@ -844,7 +849,7 @@ export abstract class XPathBaseParser {
         return name;
     }
 
-    private isNcNameToken(type: TokenType | undefined): boolean {
+    protected isNcNameToken(type: TokenType | undefined): boolean {
         // Allow any token kinds that can represent NCName parts (prefix/local), including
         // reserved words when they appear in QName contexts like variable references ($map).
         return (

@@ -9,7 +9,7 @@
  * Reference: https://www.w3.org/TR/xpath-30/#id-named-function-ref
  */
 
-import { XPathContext, XPathResult, XPathFunctionItem } from '../context';
+import { XPathContext, XPathFunction, XPathResult, XPathFunctionItem } from '../context';
 import { FN_NAMESPACE, MATH_NAMESPACE } from '../types/function-type';
 import { XPathExpression } from './expression';
 import { getBuiltInFunction, getBuiltInFunctionArity } from './function-call-expression';
@@ -57,6 +57,12 @@ export class XPathNamedFunctionRef extends XPathExpression {
 
         // Use the parsed namespace
         const namespace = parsedNamespace;
+
+        // The functions of the caller hide the built-in ones, as in a function call
+        const ownFunction = context.functions?.[this.name];
+        if (ownFunction) {
+            return this.createCustomFunctionItem(ownFunction, localName, namespace, context);
+        }
 
         // Try to get built-in function - first try local name, then with namespace prefix
         let builtIn = getBuiltInFunction(localName);
@@ -110,17 +116,27 @@ export class XPathNamedFunctionRef extends XPathExpression {
         if (context.functions) {
             const customFunc = context.functions[this.name] || context.functions[localName];
             if (customFunc) {
-                return {
-                    __isFunctionItem: true as const,
-                    implementation: customFunc,
-                    arity: this.arity,
-                    name: localName,
-                    namespace,
-                };
+                return this.createCustomFunctionItem(customFunc, localName, namespace, context);
             }
         }
 
         return null;
+    }
+
+    /** Custom functions get the context before the arguments, as in a function call. */
+    private createCustomFunctionItem(
+        customFunction: XPathFunction,
+        localName: string,
+        namespace: string | undefined,
+        context: XPathContext
+    ): XPathFunctionItem {
+        return {
+            __isFunctionItem: true as const,
+            implementation: (...args: any[]) => customFunction(context, ...args),
+            arity: this.arity,
+            name: localName,
+            namespace,
+        };
     }
 
     /**

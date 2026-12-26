@@ -331,3 +331,35 @@ describe('XPath 3.0 Integration Tests', () => {
         });
     });
 });
+
+describe('functions of the caller', () => {
+    const context: XPathContext = {
+        namespaces: { f: 'urn:f' },
+        functions: {
+            'f:double': (_context: XPathContext, value: any) => value * 2,
+            'f:to': (_context: XPathContext, value: any) => value + 1,
+            'f:string': () => 'mine',
+        },
+    };
+    const evaluate = (expression: string) =>
+        new XPath30Parser().parse(new XPathLexer('3.0').scan(expression)).evaluate(context);
+
+    it('get all the arguments through a reference', () => {
+        expect(evaluate('f:double#1(4)')).toBe(8);
+        expect(evaluate('for-each((1, 2), f:double#1)')).toEqual([2, 4]);
+    });
+
+    it('can have a keyword as local name', () => {
+        expect(evaluate('f:to(1)')).toBe(2);
+        expect(evaluate('for-each((1, 2), f:to#1)')).toEqual([2, 3]);
+        expect(evaluate('f:to(1) to f:to(3)')).toEqual([2, 3, 4]);
+    });
+
+    it('are not replaced by a built-in function with the same local name', () => {
+        expect(evaluate('f:string#1(1)')).toBe('mine');
+    });
+
+    it('inline functions accept any name for their parameters', () => {
+        expect(evaluate('for-each((1, 2), function($node) { $node + 1 })')).toEqual([2, 3]);
+    });
+});
