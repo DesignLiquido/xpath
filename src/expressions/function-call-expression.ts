@@ -24,6 +24,8 @@ import * as SEQ from '../functions/sequence-functions';
 import * as STR from '../functions/string-functions';
 import { collectionFn, docAvailableFn, docFn } from '../functions/collection-functions';
 import { errorFn } from '../functions/error-functions';
+import { trace } from '../functions/trace-function';
+import { DEFAULT_COLLATION } from '../constants';
 import * as NUM from '../functions/numeric-functions';
 import * as ENV from '../functions/environment-functions';
 import * as STR30 from '../functions/string-functions-30';
@@ -187,6 +189,9 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
         STR.normalizeUnicode(toStringValue(arg), ...form.map(toStringValue)),
     compare: (_ctx, first, second, ...collation) =>
         STR.compare(atomizeSequence(first), atomizeSequence(second), ...collation.map(toStringValue)) ?? [],
+    'codepoint-equal': (_ctx, first, second) =>
+        STR.codepointEqual(atomizeSequence(first), atomizeSequence(second)) ?? [],
+    'default-collation': (ctx) => ctx.defaultCollation ?? DEFAULT_COLLATION,
 
     // Numeric functions
     abs: (_ctx, arg) => Math.abs(toNumberValue(arg)),
@@ -291,6 +296,7 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
 
     error: (_ctx, code?, description?, errorObject?) =>
         errorFn(code, description === undefined ? undefined : toStringValue(description), errorObject),
+    trace: (_ctx, value, label?) => trace(value, label === undefined ? undefined : toStringValue(label)),
 
     // Node functions
     position: (ctx) => ctx.position ?? 0,
@@ -450,6 +456,7 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'namespace-uri-for-prefix': (_ctx, prefix, element) => QNAME.namespaceUriForPrefix(prefix, element),
 
     // XPath 2.0 URI Functions
+    'static-base-uri': (ctx) => ctx.baseUri ?? [],
     'resolve-uri': (ctx, relative, base?) => URI.resolveUri(relative, base, ctx),
     'encode-for-uri': (_ctx, uriPart) => URI.encodeForUri(uriPart),
     'iri-to-uri': (_ctx, iri) => URI.iriToUri(iri),
@@ -471,6 +478,10 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     unordered: (_ctx, arg) => SEQ.unordered(arg),
 
     // XPath 2.0 Date/Time Functions
+    dateTime: (_ctx, date, time) => {
+        const [day, hour] = [castArgument(date, 'date'), castArgument(time, 'time')];
+        return Array.isArray(day) || Array.isArray(hour) ? [] : DATE.dateTime(day, hour);
+    },
     'current-dateTime': (ctx) => castAs(DATE.currentDateTime(ctx), 'dateTime'),
     'current-date': (ctx) => castAs(DATE.currentDate(ctx), 'date'),
     'current-time': (ctx) => castAs(DATE.currentTime(ctx), 'time'),
@@ -542,6 +553,9 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     'doc-available': [1, 1],
     collection: [0, 1],
     error: [0, 3],
+    trace: [1, 2],
+    'codepoint-equal': [2, 2],
+    'default-collation': [0, 0],
     subsequence: [2, 3],
     'insert-before': [3, 3],
     remove: [2, 2],
@@ -665,6 +679,7 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     'namespace-uri-for-prefix': [2, 2],
 
     // XPath 2.0 URI Functions
+    'static-base-uri': [0, 0],
     'resolve-uri': [1, 2],
     'encode-for-uri': [1, 1],
     'iri-to-uri': [1, 1],
@@ -686,6 +701,7 @@ const FUNCTION_ARITY: Record<string, [number, number]> = {
     unordered: [1, 1],
 
     // XPath 2.0 Date/Time Functions
+    dateTime: [2, 2],
     'current-dateTime': [0, 0],
     'current-date': [0, 0],
     'current-time': [0, 0],

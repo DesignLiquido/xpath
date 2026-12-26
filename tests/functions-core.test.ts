@@ -179,6 +179,11 @@ describe('functions called from expressions', () => {
         ["compare((), 'a')", []],
         ["string-length(normalize-unicode('e\u0301'))", 1],
         ["string-length(normalize-unicode('\u00e9', 'NFD'))", 2],
+        ["codepoint-equal('a', 'a')", true],
+        ["codepoint-equal('a', 'A')", false],
+        ["codepoint-equal((), 'a')", []],
+        ['default-collation()', 'http://www.w3.org/2005/xpath-functions/collation/codepoint'],
+        ['static-base-uri()', []],
         ['index-of((10, 20, 10), 10)', [1, 3]],
         ["index-of((1, 2), '1')", []],
         ["index-of(number('x'), number('x'))", []],
@@ -205,6 +210,37 @@ describe('functions called from expressions', () => {
         const node = element('n', [], [text('65')]);
         expect(evaluate('codepoints-to-string($n)', { variables: { n: node } })).toBe('A');
         expect(evaluate("index-of($n, '65')", { variables: { n: node } })).toEqual([1]);
+    });
+
+    it('read the static context', () => {
+        expect(evaluate('static-base-uri()', { baseUri: 'http://a/b' })).toBe('http://a/b');
+        expect(evaluate('default-collation()', { defaultCollation: 'urn:c' })).toBe('urn:c');
+    });
+
+    describe('trace()', () => {
+        let log: jest.SpyInstance;
+        beforeEach(() => {
+            log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+        });
+        afterEach(() => log.mockRestore());
+
+        it.each([
+            ["trace('a', 'label')", 'a', 'label: "a"'],
+            ['trace(1)', 1, '1'],
+            ['trace((), \'e\')', [], 'e: ()'],
+            ["trace((1, 'b'), 's')", [1, 'b'], 's: (1, "b")'],
+        ])('%s', (expression, expected, message) => {
+            expect(evaluate(expression)).toEqual(expected);
+            expect(log).toHaveBeenCalledWith(`[trace] ${message}`);
+        });
+
+        it('writes maps, arrays, functions and nodes', () => {
+            const node = element('n', [attribute('k', '"1"')], [text('a<b'), element('e', [], [])]);
+            evaluate("trace((map { 'a': (1, 2) }, [1, [2]], $n, trace#2))", { variables: { n: node } });
+            expect(log).toHaveBeenCalledWith(
+                '[trace] (map{"a": (1, 2)}, [1, [2]], <n k="&quot;1&quot;">a&lt;b<e/></n>, function trace#2)'
+            );
+        });
     });
 
     describe('deep-equal() with nodes', () => {

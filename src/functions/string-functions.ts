@@ -212,6 +212,17 @@ export function stringToCodepoints(arg: XPathResult): number[] {
 }
 
 /**
+ * fn:codepoint-equal($comparand1 as xs:string?, $comparand2 as xs:string?) as xs:boolean?
+ * Compares two strings by code points, without a collation. If one of them is the empty
+ * sequence, so is the result (null).
+ */
+export function codepointEqual(comparand1: XPathResult, comparand2: XPathResult): boolean | null {
+    const isEmpty = (value: XPathResult) =>
+        value === null || value === undefined || (Array.isArray(value) && value.length === 0);
+    return isEmpty(comparand1) || isEmpty(comparand2) ? null : toString(comparand1) === toString(comparand2);
+}
+
+/**
  * fn:compare($comparand1 as xs:string?, $comparand2 as xs:string?) as xs:integer?
  * fn:compare($comparand1 as xs:string?, $comparand2 as xs:string?, $collation as xs:string) as xs:integer?
  * Returns -1, 0, or 1 depending on whether the first comparand is less than, equal to, or greater than the second.

@@ -15,6 +15,7 @@ export * from './qname-functions';
 export * from './uri-functions';
 export * from './boolean-functions';
 export * from './error-functions';
+export * from './trace-function';
 export * from './collection-functions';
 export * from './higher-order-functions';
 export * from './math-functions';
