@@ -121,7 +121,7 @@ export class XPath20Parser extends XPathBaseParser {
                 );
             }
 
-            const step = this.isStepStart()
+            const step = this.isStepStart() || this.isReservedElementName()
                 ? new XPathLocationPath(this.parseRelativeLocationPath(), false)
                 : this.parseFilterExpr();
             expr = new XPathPathOperatorExpression(expr, step);
@@ -137,9 +137,25 @@ export class XPath20Parser extends XPathBaseParser {
 
         // Look at the token after the slash.
         this.current++;
-        const isAxisStep = this.isStepStart();
+        const isAxisStep = this.isStepStart() || this.isReservedElementName();
         this.current--;
         return isAxisStep;
+    }
+
+    /**
+     * Whether the current token, which comes after a slash, is an element name that is
+     * also a keyword, as in `a/to`. An expression that starts with a keyword goes on
+     * with a parenthesis or a brace, and the functions `map:*` and `array:*` with a colon.
+     */
+    private isReservedElementName(): boolean {
+        const next = this.peekNext()?.type;
+        return this.check('RESERVED_WORD') &&
+            next !== 'OPEN_PAREN' && next !== 'OPEN_CURLY_BRACKET' && next !== 'COLON';
+    }
+
+    /** `.` and `..` can have predicates since XPath 2.0, as in `.[. > 1]`. */
+    protected parseAbbreviatedStepPredicates(): XPathExpression[] {
+        return this.parsePredicates();
     }
 
     /**
@@ -354,7 +370,7 @@ export class XPath20Parser extends XPathBaseParser {
 
     private parseForBinding(): { variable: string; expression: XPathExpression } {
         this.consume('DOLLAR', "Expected '$' after 'for'");
-        const name = this.consume('IDENTIFIER', 'Expected variable name in for binding').lexeme;
+        const name = this.parseVariableReferenceName();
         this.consumeReservedWord('in', "Expected 'in' after variable name in for clause");
         const expression = this.parseExprSingle();
         return { variable: name, expression };

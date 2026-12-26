@@ -125,3 +125,30 @@ describe('XPath 2.0 Quantified Expressions (Phase 3.3)', () => {
         });
     });
 });
+
+describe('some and every with nodes', () => {
+    const node = (text: string): any => ({
+        nodeType: 1,
+        nodeName: 'i',
+        textContent: text,
+        childNodes: [{ nodeType: 3, nodeValue: text, textContent: text }],
+    });
+    const evaluate = (expression: string) =>
+        new XPath20Parser()
+            .parse(new XPathLexer('2.0').scan(expression))
+            .evaluate({ node: node('context'), position: 4, size: 5, variables: { items: ['1', '2', '3'].map(node) } });
+
+    it.each([
+        ['some $x in $items satisfies $x = 2', true],
+        ['some $x in $items satisfies $x = 9', false],
+        ['every $x in $items satisfies $x > 0', true],
+        ['every $x in $items satisfies $x < 3', false],
+        ['some $x in $items, $y in $items satisfies $x = $y + 2', true],
+    ])('%s is %s', (expression, expected) => {
+        expect(evaluate(expression)).toBe(expected);
+    });
+
+    it('do not change the context item, its position and the size', () => {
+        expect(evaluate("every $x in $items satisfies . = 'context' and position() = 4 and last() = 5")).toBe(true);
+    });
+});

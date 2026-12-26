@@ -49,13 +49,8 @@ export class XPathQuantifiedExpression extends XPathExpression {
         for (let i = 0; i < sequence.length; i++) {
             const item = sequence[i];
             const variables = { ...(currentContext.variables ?? {}), [binding.variable]: item };
-            const iterationContext: XPathContext = {
-                ...currentContext,
-                variables,
-                node: this.resolveNode(item, currentContext),
-                position: i + 1,
-                size: sequence.length,
-            };
+            // The context item, its position and the size don't change.
+            const iterationContext: XPathContext = { ...currentContext, variables };
 
             if (this.evaluateSome(index + 1, iterationContext)) {
                 return true; // short-circuit on first match
@@ -81,13 +76,8 @@ export class XPathQuantifiedExpression extends XPathExpression {
         for (let i = 0; i < sequence.length; i++) {
             const item = sequence[i];
             const variables = { ...(currentContext.variables ?? {}), [binding.variable]: item };
-            const iterationContext: XPathContext = {
-                ...currentContext,
-                variables,
-                node: this.resolveNode(item, currentContext),
-                position: i + 1,
-                size: sequence.length,
-            };
+            // The context item, its position and the size don't change.
+            const iterationContext: XPathContext = { ...currentContext, variables };
 
             if (!this.evaluateEvery(index + 1, iterationContext)) {
                 return false; // short-circuit on first failure
@@ -105,13 +95,6 @@ export class XPathQuantifiedExpression extends XPathExpression {
             return value;
         }
         return [value];
-    }
-
-    private resolveNode(item: any, context: XPathContext) {
-        if (item && typeof item === 'object' && 'nodeType' in item) {
-            return item;
-        }
-        return context.node;
     }
 
     // Boolean conversion aligning with XPath EBV rules (simplified for current types)

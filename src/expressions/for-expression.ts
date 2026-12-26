@@ -39,18 +39,12 @@ export class XPathForExpression extends XPathExpression {
 
         const binding = this.bindings[index];
         const sequence = this.normalizeSequence(binding.expression.evaluate(currentContext));
-        const size = sequence.length;
 
-        for (let i = 0; i < size; i++) {
+        for (let i = 0; i < sequence.length; i++) {
             const item = sequence[i];
             const variables = { ...(currentContext.variables ?? {}), [binding.variable]: item };
-            const iterationContext: XPathContext = {
-                ...currentContext,
-                variables,
-                node: this.resolveNode(item, currentContext),
-                position: i + 1,
-                size,
-            };
+            // The context item, its position and the size don't change.
+            const iterationContext: XPathContext = { ...currentContext, variables };
 
             this.evaluateBinding(index + 1, iterationContext, results);
         }
@@ -75,12 +69,5 @@ export class XPathForExpression extends XPathExpression {
             return;
         }
         results.push(value);
-    }
-
-    private resolveNode(item: any, context: XPathContext) {
-        if (item && typeof item === 'object' && 'nodeType' in item) {
-            return item;
-        }
-        return context.node;
     }
 }
