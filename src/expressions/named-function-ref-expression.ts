@@ -58,8 +58,8 @@ export class XPathNamedFunctionRef extends XPathExpression {
         // Use the parsed namespace
         const namespace = parsedNamespace;
 
-        // A function of the caller with a prefix hides a built-in function with its local name
-        const ownFunction = this.name.includes(':') ? context.functions?.[this.name] : undefined;
+        // The functions of the caller hide the built-in ones, as in a function call
+        const ownFunction = context.functions?.[this.name];
         if (ownFunction) {
             return this.createCustomFunctionItem(ownFunction, localName, namespace, context);
         }

@@ -6,6 +6,7 @@
 
 import { XPathResult } from '../context';
 import { typeMismatch } from '../errors';
+import { getStringValueFromNode } from '../expressions/node-utils';
 import { aggregateDates, getDistinctKey, isNonNumericValue } from '../types';
 
 /**
@@ -204,6 +205,7 @@ export function indexOf(
     if (seq.length === 0) return [];
 
     const searchKey = getComparisonKey(srchParam);
+    if (searchKey === 'NaN') return []; // NaN is not equal to itself
     const result: number[] = [];
 
     for (let i = 0; i < seq.length; i++) {
@@ -385,6 +387,22 @@ function itemsDeepEqual(item1: XPathResult, item2: XPathResult): boolean {
         return nodesDeepEqual(item1, item2);
     }
 
+    // A node is never equal to an atomic value, nor a map to an array
+    if (isNode(item1) || isNode(item2)) return false;
+
+    const [first, second] = [item1, item2] as any[];
+    if (first.__isMap || second.__isMap) {
+        if (!first.__isMap || !second.__isMap) return false;
+        const keys = Object.keys(first);
+        return keys.length === Object.keys(second).length &&
+            keys.every((key) => key in second && (key === '__isMap' || deepEqual(first[key], second[key])));
+    }
+    if (first.__isArray || second.__isArray) {
+        return !!first.__isArray && !!second.__isArray &&
+            first.members.length === second.members.length &&
+            first.members.every((member: any, i: number) => deepEqual(member, second.members[i]));
+    }
+
     if (isNonNumericValue(item1) || isNonNumericValue(item2)) {
         return getDistinctKey(item1) === getDistinctKey(item2);
     }
@@ -405,51 +423,91 @@ function itemsDeepEqual(item1: XPathResult, item2: XPathResult): boolean {
  * Checks if a value is a node.
  */
 function isNode(value: XPathResult): boolean {
-    return typeof value === 'object' && value !== null && 'nodeType' in value;
+    return typeof value === 'object' && value !== null && typeof (value as any).nodeType === 'number' && !(value as any).__isMap;
+}
+
+/** The expanded name of a node. The prefix makes no difference. */
+function getExpandedName(node: any): string {
+    return node.localName === undefined || node.localName === null
+        ? String(node.nodeName)
+        : `{${node.namespaceUri ?? ''}}${node.localName}`;
+}
+
+function getNodeText(node: any): string {
+    return getStringValueFromNode(node) || (node.textContent ?? '');
+}
+
+/** The attributes of an element by expanded name, without the namespace declarations. */
+function getAttributes(element: any): Map<string, string> {
+    const attributes: any[] = element.attributes
+        ? Array.from(element.attributes)
+        : (element.childNodes ?? []).filter((child: any) => child.nodeType === 2);
+    return new Map(
+        attributes
+            .filter((attribute) => !/^xmlns(:|$)/.test(attribute.nodeName ?? ''))
+            .map((attribute): [string, string] => [getExpandedName(attribute), getNodeText(attribute)])
+    );
+}
+
+/** The elements inside a node, and the strings of its text nodes. */
+function getComparableChildren(node: any): (string | any)[] {
+    const children: (string | any)[] = [];
+    let canJoin = false;
+    for (const child of Array.from<any>(node.childNodes ?? [])) {
+        if (child.nodeType === 1) {
+            children.push(child);
+            canJoin = false;
+        } else if (child.nodeType === 3 || child.nodeType === 4) {
+            // A CDATA section and the text next to it are a single text node
+            if (canJoin) {
+                children[children.length - 1] += getNodeText(child);
+            } else {
+                children.push(getNodeText(child));
+            }
+            canJoin = true;
+        } else if (child.nodeType !== 2) {
+            canJoin = false;
+        }
+    }
+    return children.filter((child) => child !== '');
 }
 
 /**
- * Deep equality comparison for nodes.
+ * Deep equality comparison for nodes. The comments and processing instructions
+ * inside elements and documents are ignored.
  */
-function nodesDeepEqual(node1: XPathResult, node2: XPathResult): boolean {
-    const n1 = node1 as {
-        nodeType?: number;
-        nodeName?: string;
-        textContent?: string;
-        childNodes?: any[];
-    };
-    const n2 = node2 as {
-        nodeType?: number;
-        nodeName?: string;
-        textContent?: string;
-        childNodes?: any[];
-    };
+function nodesDeepEqual(node1: any, node2: any): boolean {
+    const kind = (node: any) => (node.nodeType === 4 ? 3 : node.nodeType === 11 ? 9 : node.nodeType);
+    if (kind(node1) !== kind(node2)) return false;
 
-    // Different node types
-    if (n1.nodeType !== n2.nodeType) return false;
-
-    // Different names
-    if (n1.nodeName !== n2.nodeName) return false;
-
-    // For text, comment, etc.: compare text content
-    if (n1.nodeType === 3 || n1.nodeType === 8) {
-        // Text or Comment
-        return n1.textContent === n2.textContent;
+    const isDocument = kind(node1) === 9;
+    if (!isDocument && node1.nodeType !== 1) {
+        // Texts and comments have no name
+        const hasName = ![3, 4, 8].includes(node1.nodeType);
+        return (!hasName || getExpandedName(node1) === getExpandedName(node2)) &&
+            getNodeText(node1) === getNodeText(node2);
     }
 
-    // For elements: compare children
-    if (n1.nodeType === 1) {
-        const children1 = n1.childNodes ?? [];
-        const children2 = n2.childNodes ?? [];
+    if (!isDocument) {
+        if (getExpandedName(node1) !== getExpandedName(node2)) return false;
 
-        if (children1.length !== children2.length) return false;
-
-        for (let i = 0; i < children1.length; i++) {
-            if (!nodesDeepEqual(children1[i], children2[i])) {
-                return false;
-            }
+        const attributes1 = getAttributes(node1);
+        const attributes2 = getAttributes(node2);
+        if (
+            attributes1.size !== attributes2.size ||
+            !Array.from(attributes1).every(([name, value]) => attributes2.get(name) === value)
+        ) {
+            return false;
         }
     }
 
-    return true;
+    const children1 = getComparableChildren(node1);
+    const children2 = getComparableChildren(node2);
+    return children1.length === children2.length &&
+        children1.every((child, i) => {
+            const other = children2[i];
+            return typeof child === 'string' || typeof other === 'string'
+                ? child === other
+                : nodesDeepEqual(child, other);
+        });
 }

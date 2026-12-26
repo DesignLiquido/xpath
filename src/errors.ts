@@ -21,6 +21,8 @@ export class XPathError extends Error {
     declare code: string;
     declare isStatic: boolean;
     declare isDynamic: boolean;
+    /** The namespace of the code. Only the codes given to fn:error() can have another one. */
+    declare namespaceUri: string;
 
     constructor(
         code: string,
@@ -33,6 +35,7 @@ export class XPathError extends Error {
         this.code = code;
         this.isStatic = isStatic;
         this.isDynamic = isDynamic;
+        this.namespaceUri = XPATH_ERROR_NAMESPACE;
         this.name = 'XPathError';
         // Maintain proper stack trace for where our error was thrown (only available on V8)
         if (Error.captureStackTrace) {
@@ -51,7 +54,7 @@ export class XPathError extends Error {
      * Get error URI for namespace
      */
     getErrorURI(): string {
-        return `${XPATH_ERROR_NAMESPACE}#${this.code}`;
+        return `${this.namespaceUri}#${this.code}`;
     }
 }
 
