@@ -483,13 +483,13 @@ const BUILT_IN_FUNCTIONS: Record<string, (context: XPathContext, ...args: any[])
     'xs:unsignedByte': (_ctx, arg) => castArgument(arg, 'unsignedByte'),
 
     // XPath 2.0 QName Functions
-    QName: (_ctx, uri, qname) => QNAME.QName(uri, qname),
-    'resolve-QName': (_ctx, qname, element) => QNAME.resolveQName(qname, element),
+    QName: (_ctx, uri, qname) => QNAME.QName(toStringValue(uri), toStringValue(qname)),
+    'resolve-QName': (_ctx, qname, element) => QNAME.resolveQName(toStringValue(qname), element),
     'prefix-from-QName': (_ctx, arg) => QNAME.prefixFromQName(arg),
     'local-name-from-QName': (_ctx, arg) => QNAME.localNameFromQName(arg),
     'namespace-uri-from-QName': (_ctx, arg) => QNAME.namespaceUriFromQName(arg),
     'in-scope-prefixes': (_ctx, element) => QNAME.inScopePrefixes(element),
-    'namespace-uri-for-prefix': (_ctx, prefix, element) => QNAME.namespaceUriForPrefix(prefix, element),
+    'namespace-uri-for-prefix': (_ctx, prefix, element) => QNAME.namespaceUriForPrefix(toStringValue(prefix), element),
 
     // XPath 2.0 URI Functions
     'static-base-uri': (ctx) => ctx.baseUri ?? [],
@@ -1065,11 +1065,13 @@ export class XPathFunctionCall extends XPathExpression {
     private castConstructorValue(constructorType: AtomicType, value: unknown, context: XPathContext): XPathResult {
         // A node is converted from its string value.
         const atomicValue = atomizeItem(value);
+        let result: any;
         try {
-            return resolveQNamePrefix(constructorType.cast(atomicValue), context.namespaces);
+            result = constructorType.cast(atomicValue);
         } catch (err) {
             throw invalidCastArgument(atomicValue, this.name);
         }
+        return resolveQNamePrefix(result, context.namespaces);
     }
 
     private toBoolean(value: XPathResult): boolean {

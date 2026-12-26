@@ -4,6 +4,7 @@
  * Reference: https://www.w3.org/TR/xpath-functions/#node-functions
  */
 
+import { XPathQName, createXPathQName } from '../types/uri-qname-types';
 import { XPathContext, XPathResult, hasNonNodeContextItem } from '../context';
 import { typeMismatch } from '../errors';
 import { XPathNode } from '../node';
@@ -12,7 +13,7 @@ import { XPathNode } from '../node';
  * fn:node-name($arg as node()?) as xs:QName?
  * Returns the name of a node as an xs:QName.
  */
-export function nodeName(arg: XPathResult, context: XPathContext): string | null {
+export function nodeName(arg: XPathResult, context: XPathContext): XPathQName | null {
     const node = getNode(arg, context);
     if (!node) return null;
 
@@ -27,7 +28,10 @@ export function nodeName(arg: XPathResult, context: XPathContext): string | null
         return null;
     }
 
-    return node.nodeName ?? null;
+    if (!node.nodeName) return null;
+    const [, prefix, localName] = /^(?:([^:]*):)?(.*)$/.exec(node.nodeName)!;
+    const { namespaceUri, namespaceURI } = node as { namespaceUri?: string | null; namespaceURI?: string | null };
+    return createXPathQName(localName, namespaceUri || namespaceURI || '', prefix);
 }
 
 /**

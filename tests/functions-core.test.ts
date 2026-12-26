@@ -117,15 +117,16 @@ describe('Core function smoke tests (Phase 9.1)', () => {
     });
 
     it('node functions', () => {
-        expect(nodeName(sampleElement, context)).toBe('ns:elem');
+        expect(String(nodeName(sampleElement, context))).toBe('ns:elem');
         expect(name(sampleElement, context)).toBe('ns:elem');
         expect(localName(sampleElement, context)).toBe('elem');
         expect(namespaceUri(sampleElement, context)).toBe('http://example.com/ns');
     });
 
     it('QName functions', () => {
-        expect(QName('http://example.com/ns', 'ns:elem')).toBe('{http://example.com/ns}ns:elem');
-        expect(resolveQName('ns:elem', sampleElement)).toBe('{http://example.com/ns}ns:elem');
+        const expected = { namespaceURI: 'http://example.com/ns', prefix: 'ns', localName: 'elem' };
+        expect(QName('http://example.com/ns', 'ns:elem')).toMatchObject(expected);
+        expect(resolveQName('ns:elem', sampleElement)).toMatchObject(expected);
         expect(prefixFromQName('ns:elem')).toBe('ns');
         expect(localNameFromQName('ns:elem')).toBe('elem');
         expect(namespaceUriFromQName('{http://example.com/ns}ns:elem')).toBe(
