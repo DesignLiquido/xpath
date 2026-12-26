@@ -94,3 +94,38 @@ describe('XPath 2.0 For Expressions (Phase 3.2)', () => {
         });
     });
 });
+
+describe('for with nodes', () => {
+    const items = ['1', '2'].map((text) => {
+        const item: any = { nodeType: 1, nodeName: 'i', textContent: text, childNodes: [] };
+        item.attributes = [{ nodeType: 2, nodeName: 'k', localName: 'k', nodeValue: `k${text}`, textContent: `k${text}` }];
+        return item;
+    });
+    const evaluate = (expression: string) =>
+        new XPath20Parser()
+            .parse(new XPathLexer('2.0').scan(expression))
+            .evaluate({ node: items[1], position: 4, size: 5, variables: { items } });
+
+    it.each([
+        ['for $x in $items return string($x/@k)', ['k1', 'k2']],
+        ['for $x in $items return count($x)', [1, 1]],
+        ['for $x in $items return $x = 2', [false, true]],
+        ['for $x in $items return string($x)', ['1', '2']],
+    ])('%s', (expression, expected) => {
+        expect(evaluate(expression)).toEqual(expected);
+    });
+
+    it('does not change the context', () => {
+        expect(evaluate('for $x in $items return (position(), last(), string(.))')).toEqual([4, 5, '2', 4, 5, '2']);
+    });
+
+    it.each(['node', 'text', 'name', 'div', 'p:x'])('accepts $%s as a variable', (name) => {
+        expect(evaluate(`for $${name} in (1, 2) return $${name}`)).toEqual([1, 2]);
+    });
+
+    it('does not take a map for a node', () => {
+        const map = { __isMap: true, nodeType: 1 };
+        const expression = new XPath20Parser().parse(new XPathLexer('2.0').scan('$m'));
+        expect(expression.evaluate({ variables: { m: map } })).toBe(map);
+    });
+});
