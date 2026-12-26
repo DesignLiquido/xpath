@@ -6,6 +6,7 @@
  */
 
 import { XPathContext, XPathResult } from '../context';
+import { createSeparatorRegex } from './string-functions';
 
 /**
  * fn:analyze-string($input as xs:string?, $pattern as xs:string) as element()*
@@ -23,61 +24,47 @@ export function analyzeString(
 ): XPathResult {
     const str = input === null || input === undefined ? '' : String(input);
     const pat = String(pattern);
-    const flgs = flags ? String(flags) : '';
+    const regex = createSeparatorRegex(pat, flags ? String(flags) : '');
+    const result: any[] = [];
+    let lastIndex = 0;
+    let match;
 
-    try {
-        // Build regex with flags
-        let regexFlags = '';
-        if (flgs.includes('i')) regexFlags += 'i';
-        if (flgs.includes('m')) regexFlags += 'm';
-        if (flgs.includes('s')) regexFlags += 's';
-        if (flgs.includes('x')) regexFlags += 'x'; // Verbose flag (minimal support)
-
-        const regex = new RegExp(pat, regexFlags + 'g');
-        const result: any[] = [];
-        let lastIndex = 0;
-        let match;
-
-        while ((match = regex.exec(str)) !== null) {
-            // Add non-match text before this match
-            if (match.index > lastIndex) {
-                result.push({
-                    type: 'non-match',
-                    value: str.substring(lastIndex, match.index),
-                });
-            }
-
-            // Add the match
-            result.push({
-                type: 'match',
-                value: match[0],
-                groups: match.slice(1).map((g) => g || ''),
-            });
-
-            lastIndex = regex.lastIndex;
-        }
-
-        // Add remaining non-match text
-        if (lastIndex < str.length) {
+    while ((match = regex.exec(str)) !== null) {
+        // Add non-match text before this match
+        if (match.index > lastIndex) {
             result.push({
                 type: 'non-match',
-                value: str.substring(lastIndex),
+                value: str.substring(lastIndex, match.index),
             });
         }
 
-        // If no matches, return single non-match with full string
-        if (result.length === 0) {
-            result.push({
-                type: 'non-match',
-                value: str,
-            });
-        }
+        // Add the match
+        result.push({
+            type: 'match',
+            value: match[0],
+            groups: match.slice(1).map((g) => g || ''),
+        });
 
-        return result;
-    } catch (e) {
-        // Invalid regex pattern
-        throw new Error(`Invalid regular expression: ${pat}`);
+        lastIndex = regex.lastIndex;
     }
+
+    // Add remaining non-match text
+    if (lastIndex < str.length) {
+        result.push({
+            type: 'non-match',
+            value: str.substring(lastIndex),
+        });
+    }
+
+    // If no matches, return single non-match with full string
+    if (result.length === 0) {
+        result.push({
+            type: 'non-match',
+            value: str,
+        });
+    }
+
+    return result;
 }
 
 /**

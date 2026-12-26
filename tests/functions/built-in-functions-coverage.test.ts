@@ -49,7 +49,7 @@ describe('Built-in Functions - Comprehensive Coverage', () => {
         });
 
         test('replace() with limit', () => {
-            const expr = parser.parse('replace("aaa", "a", "b", "g")');
+            const expr = parser.parse('replace("aaa", "A", "b", "i")');
             const result = expr.evaluate(context);
             expect(result).toContain('b');
         });
