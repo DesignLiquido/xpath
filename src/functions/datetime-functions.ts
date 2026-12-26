@@ -7,8 +7,10 @@
 import { XPathContext, XPathResult } from '../context';
 import { XPathDynamicError } from '../errors';
 import {
+    XPathDate,
     XPathDateTime,
     XPathDuration,
+    XPathTime,
     createXPathDate,
     createXPathDateTime,
     createXPathDuration,
@@ -19,6 +21,34 @@ import {
     parseXPathDateTime,
     utcMidnight,
 } from '../types/datetime-types';
+
+// ============================================================================
+// Constructor Function
+// ============================================================================
+
+/**
+ * fn:dateTime($arg1 as xs:date?, $arg2 as xs:time?) as xs:dateTime?
+ * Joins a date and a time. The time zone may come from any of them, or from both if it is
+ * the same.
+ */
+export function dateTime(date: XPathDate, time: XPathTime): XPathDateTime {
+    const isConflict =
+        date.timezoneOffset !== undefined &&
+        time.timezoneOffset !== undefined &&
+        date.timezoneOffset !== time.timezoneOffset;
+    if (isConflict) {
+        throw new XPathDynamicError('FORG0008', `dateTime(): ${date} and ${time} have different time zones`);
+    }
+    return createXPathDateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hours,
+        time.minutes,
+        time.seconds,
+        date.timezoneOffset ?? time.timezoneOffset
+    );
+}
 
 // ============================================================================
 // Current Date/Time Functions
