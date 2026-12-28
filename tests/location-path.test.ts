@@ -788,6 +788,46 @@ describe('Location Path and Step Expression Evaluation', () => {
     });
 });
 
+describe('Document order of location paths', () => {
+    // The ids follow document order.
+    const tree = ['r1', ['a2', ['x3'], ['a4', ['x5']]], ['x6'], ['b7', ['x8']]];
+
+    function build([id, ...children]: any[]): any {
+        const name = id.replace(/\d/, '');
+        const node: any = { id, nodeType: 1, nodeName: name, localName: name, childNodes: children.map(build) };
+        node.childNodes.forEach((child: any, i: number) => {
+            child.parentNode = node;
+            child.previousSibling = node.childNodes[i - 1] ?? null;
+            child.nextSibling = node.childNodes[i + 1] ?? null;
+        });
+        return node;
+    }
+
+    function idsOf(expression: string): string {
+        const result = new XPath10Parser().parse(new XPathLexer().scan(expression)).evaluate({ node: build(tree) });
+        return (result as any[]).map((node) => node.id).join(' ');
+    }
+
+    it('sorts the results of // when elements are nested', () => {
+        // x6 is a child of the root, but comes after the elements inside a2.
+        expect(idsOf('.//x')).toBe('x3 x5 x6 x8');
+        expect(idsOf('.//*')).toBe('a2 x3 a4 x5 x6 b7 x8');
+        expect(idsOf('.//a/x')).toBe('x3 x5');
+    });
+
+    it('sorts the results of axes that leave the context node', () => {
+        expect(idsOf('.//x/..')).toBe('r1 a2 a4 b7');
+        expect(idsOf('.//x/ancestor::*')).toBe('r1 a2 a4 b7');
+        expect(idsOf('.//x/preceding::x')).toBe('x3 x5 x6');
+        expect(idsOf('.//x/following::x')).toBe('x5 x6 x8');
+    });
+
+    it('counts positions in predicates before sorting', () => {
+        expect(idsOf('.//x[1]')).toBe('x3 x5 x6 x8');
+        expect(idsOf('.//x/ancestor::*[1]')).toBe('r1 a2 a4 b7');
+    });
+});
+
 describe('XPath 2.0 steps', () => {
     const child = (name: string): any => ({ nodeType: 1, nodeName: name, localName: name, childNodes: [] });
     const evaluate = (expression: string, context: XPathContext) =>

@@ -8,6 +8,9 @@ const ATTRIBUTE_NODE = 2;
 const NAMESPACE_NODE = 13;
 const ATTRIBUTE_RANK_OFFSET = Number.MAX_SAFE_INTEGER / 2;
 
+/** The position of each child, by parent. Kept only while sorting, since trees can change. */
+type ChildIndexes = Map<any, Map<any, number>>;
+
 /** The node's parent, falling back to `ownerElement` for DOM attributes. */
 function parentOf(node: any): any {
     return node?.parentNode ?? node?.ownerElement ?? null;
@@ -17,8 +20,13 @@ function parentOf(node: any): any {
  * The node's rank among its parent's children. Namespace nodes rank before
  * attributes, and attributes before child nodes, as XPath requires.
  */
-function rankInParent(node: any, parent: any): number {
-    const childIndex = Array.from(parent?.childNodes || []).indexOf(node);
+function rankInParent(node: any, parent: any, childIndexes: ChildIndexes): number {
+    let indexes = childIndexes.get(parent);
+    if (!indexes) {
+        indexes = new Map(Array.from(parent?.childNodes || []).map((child, i): [any, number] => [child, i]));
+        childIndexes.set(parent, indexes);
+    }
+    const childIndex = indexes.get(node) ?? -1;
 
     if (node?.nodeType === ATTRIBUTE_NODE) {
         // Standard DOM keeps attributes in `attributes`; other models keep
@@ -49,7 +57,7 @@ function pathFromRoot(node: any): any[] {
  * Compares two nodes by document order.
  * @returns A negative number if `a` comes first, positive if `b` comes first, 0 if equal or unrelated.
  */
-export function compareDocumentOrder(a: any, b: any): number {
+export function compareDocumentOrder(a: any, b: any, childIndexes: ChildIndexes = new Map()): number {
     if (a === b) return 0;
 
     if (typeof a?.compareDocumentPosition === 'function') {
@@ -72,10 +80,11 @@ export function compareDocumentOrder(a: any, b: any): number {
     if (i === pathB.length) return 1;
 
     const parent = pathA[i - 1];
-    return rankInParent(pathA[i], parent) - rankInParent(pathB[i], parent);
+    return rankInParent(pathA[i], parent, childIndexes) - rankInParent(pathB[i], parent, childIndexes);
 }
 
 /** Sorts nodes into document order (in place) and returns them. */
 export function sortInDocumentOrder<T>(nodes: T[]): T[] {
-    return nodes.sort(compareDocumentOrder);
+    const childIndexes: ChildIndexes = new Map();
+    return nodes.sort((a, b) => compareDocumentOrder(a, b, childIndexes));
 }

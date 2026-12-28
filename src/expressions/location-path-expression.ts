@@ -1,7 +1,14 @@
 import { hasNonNodeContextItem } from '../context';
 import { contextItemNotNodeInPath } from '../errors';
+import { sortInDocumentOrder } from './document-order';
 import { XPathExpression } from './expression';
 import { XPathStep } from './step-expression';
+
+/** Axes that stay inside the subtree of the context node. */
+const SUBTREE_AXES = ['self', 'child', 'attribute', 'namespace', 'descendant', 'descendant-or-self'];
+
+/** Axes that can select a node together with one of its ancestors. */
+const NESTING_AXES = ['descendant', 'descendant-or-self'];
 
 export class XPathLocationPath extends XPathExpression {
     steps: XPathStep[];
@@ -43,6 +50,9 @@ export class XPathLocationPath extends XPathExpression {
             }
         }
 
+        // Whether no node of `nodes` is an ancestor of another one.
+        let disjoint = true;
+
         // Apply each step
         for (const step of this.steps) {
             const nextNodes: any[] = [];
@@ -53,8 +63,17 @@ export class XPathLocationPath extends XPathExpression {
                 nextNodes.push(...result);
             }
 
-            // Remove duplicates while preserving document order
+            // A step gives its nodes in document order for one context node. The results for
+            // several context nodes only follow one another if they come from disjoint subtrees.
+            const staysInSubtree = SUBTREE_AXES.includes(step.axis);
+            const inOrder = nodes.length < 2 || (disjoint && staysInSubtree);
+
             nodes = this.uniqueNodes(nextNodes);
+            if (!inOrder) {
+                sortInDocumentOrder(nodes);
+            }
+
+            disjoint = nodes.length < 2 || (disjoint && staysInSubtree && !NESTING_AXES.includes(step.axis));
         }
 
         return nodes;
