@@ -51,3 +51,43 @@ export function getStringValueFromNode(node: any): string | null {
 
     return null;
 }
+
+export const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
+const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+/** The part of a qualified name after the prefix, such as `name` in `ns:name`. */
+export function extractLocalName(qname: string): string {
+    return qname ? qname.substring(qname.indexOf(':') + 1) : '';
+}
+
+/**
+ * Whether an element, attribute or namespace node matches a name test: `name`, `prefix:name`
+ * or `prefix:*`. The kind of the node is not tested.
+ *
+ * Without a prefix, the name of an element is in the default element namespace of the
+ * context, or in none, and the name of an attribute is in none.
+ */
+export function matchesNameTest(
+    node: any,
+    test: string,
+    context?: { namespaces?: Record<string, string>; defaultElementNamespace?: string }
+): boolean {
+    const localName = extractLocalName(test);
+    if (localName !== '*' && (node.localName || extractLocalName(node.nodeName)) !== localName) {
+        return false;
+    }
+
+    const nodeUri = node.namespaceURI || node.namespaceUri || '';
+    if (localName !== test) {
+        const prefix = test.slice(0, -localName.length - 1);
+        const uri = context?.namespaces?.[prefix] || (prefix === 'xml' ? XML_NAMESPACE : undefined);
+        return !!uri && nodeUri === uri;
+    }
+
+    if (node.nodeType === 13) return true; // The name of a namespace node is its prefix
+    if (node.nodeType !== 1) return nodeUri === '';
+    if (nodeUri === (context?.defaultElementNamespace ?? '')) return true;
+
+    // In HTML documents, HTML elements match without a prefix, as in browsers (DOM section 8)
+    return nodeUri === XHTML_NAMESPACE && node.ownerDocument?.contentType === 'text/html';
+}

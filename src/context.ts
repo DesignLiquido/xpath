@@ -104,6 +104,12 @@ export interface XPathContext {
     namespaces?: XPathNamespaces;
 
     /**
+     * Namespace of the element names without a prefix in expressions (XPath 2.0+).
+     * Default: no namespace. It doesn't apply to attribute names.
+     */
+    defaultElementNamespace?: string;
+
+    /**
      * XSLT version ('1.0', '2.0', '3.0') for version-specific behavior.
      * Used by functions like json-to-xml() which are only available in XSLT 3.0+
      */

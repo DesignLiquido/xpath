@@ -1,4 +1,5 @@
 import { XPathExpression } from './expression';
+import { matchesNameTest, XML_NAMESPACE } from './node-utils';
 
 export type AxisType =
     | 'ancestor'
@@ -325,7 +326,7 @@ export class XPathStep extends XPathExpression {
         }
 
         if (!('xml' in namespaces)) {
-            namespaces['xml'] = 'http://www.w3.org/XML/1998/namespace';
+            namespaces['xml'] = XML_NAMESPACE;
         }
 
         return Object.entries(namespaces).map(([prefix, uri]) => ({
@@ -345,47 +346,14 @@ export class XPathStep extends XPathExpression {
     private matchesNodeTest(node: any, context?: any, test: NodeTest = this.nodeTest): boolean {
         const nodeType = node.nodeType;
 
-        const matchesQName = (testName: string, allowedNodeTypes: number[]): boolean => {
-            if (!allowedNodeTypes.includes(nodeType)) return false;
-
-            // Namespace wildcard (prefix:*)
-            if (testName.endsWith(':*')) {
-                const prefix = testName.slice(0, -2);
-                const nsUri = context?.namespaces?.[prefix];
-                if (!nsUri) return false;
-                const nodeNsUri = node.namespaceURI || node.namespaceUri || '';
-                return nodeNsUri === nsUri;
-            }
-
-            const colonIndex = testName.indexOf(':');
-            if (colonIndex > 0) {
-                const prefix = testName.substring(0, colonIndex);
-                const localName = testName.substring(colonIndex + 1);
-                const nsUri = context?.namespaces?.[prefix];
-                if (!nsUri) return false;
-
-                const nodeLocalName =
-                    node.localName || (node.nodeName && this.extractLocalName(node.nodeName));
-                const nodeNsUri = node.namespaceURI || node.namespaceUri || '';
-                return nodeLocalName === localName && nodeNsUri === nsUri;
-            }
-
-            const nodeLocalName = node.localName || this.extractLocalName(node.nodeName);
-            return nodeLocalName === testName;
-        };
+        const matchesQName = (testName: string, allowedNodeTypes: number[]): boolean =>
+            allowedNodeTypes.includes(nodeType) && matchesNameTest(node, testName, context);
 
         switch (test.type) {
             case 'wildcard':
                 // Check if it's a namespaced wildcard like "ns:*"
                 if (test.name && test.name.endsWith(':*')) {
-                    const prefix = test.name.slice(0, -2);
-                    const nsUri = context?.namespaces?.[prefix];
-                    if (!nsUri) return false; // Unknown prefix - no match
-
-                    const nodeNsUri = node.namespaceURI || node.namespaceUri || '';
-                    return (
-                        (nodeType === 1 || nodeType === 2 || nodeType === 13) && nodeNsUri === nsUri
-                    );
+                    return matchesQName(test.name, [1, 2, 13]);
                 }
                 // Regular wildcard - matches any element (nodeType 1), attribute (nodeType 2), or namespace node (nodeType 13)
                 return nodeType === 1 || nodeType === 2 || nodeType === 13;
@@ -498,17 +466,5 @@ export class XPathStep extends XPathExpression {
         if (typeof value === 'string') return value.length > 0;
         if (Array.isArray(value)) return value.length > 0;
         return !!value;
-    }
-
-    /**
-     * Extract the local name from a qualified name (e.g., "ns:name" -> "name", "name" -> "name")
-     */
-    private extractLocalName(qname: string): string {
-        if (!qname) return '';
-        const colonIndex = qname.indexOf(':');
-        if (colonIndex > 0) {
-            return qname.substring(colonIndex + 1);
-        }
-        return qname;
     }
 }
