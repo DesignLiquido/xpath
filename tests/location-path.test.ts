@@ -636,6 +636,21 @@ describe('Location Path and Step Expression Evaluation', () => {
         });
     });
 
+    describe('Location Path - Namespace declarations', () => {
+        const attributes = ['xmlns', 'xmlns:p', 'xmlnsx', 'p:a'].map((nodeName) => ({ nodeType: 2, nodeName }));
+
+        it.each([
+            ['attributes', { nodeType: 1, nodeName: 'e', attributes, childNodes: [] }],
+            ['childNodes', { nodeType: 1, nodeName: 'e', childNodes: attributes }],
+        ])('are not in the attribute axis, with the attributes in %s', (_property, node) => {
+            const names = (expression: string) =>
+                (parse(expression).evaluate({ node, position: 1, size: 1 } as any) as any[]).map((n) => n.nodeName);
+            expect(names('@*')).toEqual(['xmlnsx', 'p:a']);
+            expect(names('attribute::node()')).toEqual(['xmlnsx', 'p:a']);
+            expect(names('@xmlns')).toEqual([]);
+        });
+    });
+
     describe('Location Path - Descendant Shorthand', () => {
         it('should handle // shorthand', () => {
             const root = createNode('root');

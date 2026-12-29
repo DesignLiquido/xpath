@@ -6,7 +6,7 @@
 
 import { XPathResult } from '../context';
 import { typeMismatch } from '../errors';
-import { getStringValueFromNode } from '../expressions/node-utils';
+import { getStringValueFromNode, isNamespaceDeclaration } from '../expressions/node-utils';
 import { aggregateDates, getDistinctKey, isNonNumericValue } from '../types';
 
 /**
@@ -444,7 +444,7 @@ function getAttributes(element: any): Map<string, string> {
         : (element.childNodes ?? []).filter((child: any) => child.nodeType === 2);
     return new Map(
         attributes
-            .filter((attribute) => !/^xmlns(:|$)/.test(attribute.nodeName ?? ''))
+            .filter((attribute) => !isNamespaceDeclaration(attribute))
             .map((attribute): [string, string] => [getExpandedName(attribute), getNodeText(attribute)])
     );
 }

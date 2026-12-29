@@ -1,5 +1,5 @@
 import { XPathExpression } from './expression';
-import { matchesNameTest, XML_NAMESPACE } from './node-utils';
+import { isNamespaceDeclaration, matchesNameTest, XML_NAMESPACE } from './node-utils';
 
 export type AxisType =
     | 'ancestor'
@@ -107,12 +107,11 @@ export class XPathStep extends XPathExpression {
                 return [node];
 
             case 'attribute':
-                // Attributes can be in a separate 'attributes' property or mixed in childNodes
-                if (node.attributes) {
-                    return Array.from(node.attributes);
-                }
-                // Fallback: filter childNodes for attribute nodes
-                return Array.from(node.childNodes || []).filter((n: any) => n.nodeType === 2);
+                // Attributes can be in a separate 'attributes' property or mixed in childNodes.
+                // Namespace declarations are not attributes (XPath 1.0 section 5.3).
+                return Array.from(
+                    node.attributes || Array.from(node.childNodes || []).filter((n: any) => n.nodeType === 2)
+                ).filter((attribute) => !isNamespaceDeclaration(attribute));
 
             case 'descendant':
                 return this.getDescendants(node, false);
