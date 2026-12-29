@@ -17,6 +17,7 @@ export {
     ITEM_TYPE,
     createEmptySequenceType,
     createItemSequenceType,
+    createNodeItemType,
     createAtomicSequenceType,
 } from './sequence-type';
 

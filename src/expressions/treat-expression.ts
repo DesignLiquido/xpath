@@ -1,4 +1,5 @@
 import { XPathContext } from '../context';
+import { XPathDynamicError } from '../errors';
 import { XPathExpression } from './expression';
 import { SequenceType } from '../types';
 import { matchesSequenceType } from '../types/sequence-type-matcher';
@@ -17,11 +18,11 @@ export class XPathTreatExpression extends XPathExpression {
 
     evaluate(context: XPathContext): any {
         const value = this.expression.evaluate(context);
-        const result = matchesSequenceType(value, this.sequenceType);
+        const result = matchesSequenceType(value, this.sequenceType, context);
 
         if (!result.matches) {
             const reason = result.reason ?? `Value does not match ${this.sequenceType.toString()}`;
-            throw new Error(`Treat expression type mismatch: ${reason}`);
+            throw new XPathDynamicError('XPDY0050', `Treat expression type mismatch: ${reason}`);
         }
 
         return value;

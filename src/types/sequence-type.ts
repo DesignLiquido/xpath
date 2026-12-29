@@ -14,6 +14,7 @@
  *   - empty-sequence() - no items (special case)
  */
 
+import { describeNodeTest, matchesNodeTest, NodeTest, NodeTestContext } from '../expressions/node-test';
 import { AtomicType } from './base';
 
 /**
@@ -56,9 +57,10 @@ export interface ItemType {
     readonly name: string;
 
     /**
-     * Check if a value matches this ItemType
+     * Check if a value matches this ItemType. The context has the namespaces
+     * of the names in node tests, such as `element(p:name)`.
      */
-    matches(value: any): boolean;
+    matches(value: any, context?: NodeTestContext): boolean;
 
     /**
      * Get the type's namespace URI (if applicable)
@@ -269,6 +271,17 @@ export const ITEM_TYPE: ItemType = {
     isWildcard: true,
     matches: () => true,
 };
+
+/**
+ * Create an ItemType from a node test, such as `element(name)`
+ */
+export function createNodeItemType(nodeTest: NodeTest): ItemType {
+    return {
+        name: describeNodeTest(nodeTest),
+        matches: (value, context) =>
+            typeof value?.nodeType === 'number' && matchesNodeTest(value, nodeTest, context),
+    };
+}
 
 /**
  * Create a SequenceType for empty-sequence()

@@ -9,6 +9,7 @@
  * 3. The total number of items must satisfy the occurrence indicator
  */
 
+import { NodeTestContext } from '../expressions/node-test';
 import { SequenceType, OccurrenceIndicator, ItemType, ITEM_TYPE } from './sequence-type';
 import { AtomicType } from './base';
 
@@ -37,13 +38,14 @@ export interface MatchResult {
  *
  * @param value - The value to check
  * @param itemType - The ItemType to match against
+ * @param context - The namespaces of the names in node tests
  * @returns true if the value matches the ItemType
  */
-export function matchesItemType(value: any, itemType: ItemType): boolean {
+export function matchesItemType(value: any, itemType: ItemType, context?: NodeTestContext): boolean {
     // Check for union types (XPath 3.1 Extension)
     const { isUnionType } = require('./union-type');
     if (isUnionType(itemType)) {
-        return itemType.matches(value);
+        return itemType.matches(value, context);
     }
 
     // Check for typed collection types (map/array) which have their own wildcard semantics
@@ -53,7 +55,7 @@ export function matchesItemType(value: any, itemType: ItemType): boolean {
     const hasFunctionTest = (itemType as any).isFunctionTest;
 
     if (hasMapTest || hasArrayTest || hasFunctionTest) {
-        return itemType.matches(value);
+        return itemType.matches(value, context);
     }
 
     if (itemType.isWildcard) {
@@ -61,7 +63,7 @@ export function matchesItemType(value: any, itemType: ItemType): boolean {
         return value !== null && value !== undefined;
     }
 
-    return itemType.matches(value);
+    return itemType.matches(value, context);
 }
 
 /**
@@ -69,9 +71,14 @@ export function matchesItemType(value: any, itemType: ItemType): boolean {
  *
  * @param values - A single value or array of values to check
  * @param sequenceType - The SequenceType to match against
+ * @param context - The namespaces of the names in node tests
  * @returns MatchResult with details of the match
  */
-export function matchesSequenceType(values: any, sequenceType: SequenceType): MatchResult {
+export function matchesSequenceType(
+    values: any,
+    sequenceType: SequenceType,
+    context?: NodeTestContext
+): MatchResult {
     // Normalize input to array
     const sequence = Array.isArray(values) ? values : [values].filter((v) => v !== undefined);
 
@@ -113,14 +120,16 @@ export function matchesSequenceType(values: any, sequenceType: SequenceType): Ma
 
     // Check each item in the sequence
     const typedItemType = itemType as ItemType;
-    const unmatched = sequence.findIndex((item) => !matchesItemType(item, typedItemType));
+    const unmatched = sequence.findIndex((item) => !matchesItemType(item, typedItemType, context));
 
     if (unmatched !== -1) {
         const unmatchedItem = sequence[unmatched];
         // Handle object/array conversion safely for error messages
         let itemDesc: string;
         try {
-            if (typeof unmatchedItem === 'object' && unmatchedItem !== null) {
+            if (typeof unmatchedItem?.nodeType === 'number') {
+                itemDesc = `the node "${unmatchedItem.nodeName}"`;
+            } else if (typeof unmatchedItem === 'object' && unmatchedItem !== null) {
                 itemDesc = JSON.stringify(unmatchedItem);
             } else {
                 itemDesc = String(unmatchedItem);

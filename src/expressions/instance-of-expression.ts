@@ -12,6 +12,6 @@ export class XPathInstanceOfExpression extends XPathExpression {
 
     evaluate(context: XPathContext): boolean {
         const value = this.expression.evaluate(context);
-        return matchesSequenceType(value, this.sequenceType).matches;
+        return matchesSequenceType(value, this.sequenceType, context).matches;
     }
 }

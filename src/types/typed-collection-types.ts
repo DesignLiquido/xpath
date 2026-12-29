@@ -11,6 +11,7 @@
  * - array(*) - Any array with any member type
  */
 
+import { NodeTestContext } from '../expressions/node-test';
 import { ItemType, SequenceType } from './sequence-type';
 import { isXPathMap } from '../expressions/map-constructor-expression';
 import { isXPathArray } from '../expressions/array-constructor-expression';
@@ -87,7 +88,7 @@ export function createTypedMapTest(
         isWildcard: isWildcardMapTest, // TypedMapItemType.isWildcard field
         namespace: undefined,
 
-        matches(value: any): boolean {
+        matches(value: any, context?: NodeTestContext): boolean {
             // Must be a map
             if (!isXPathMap(value)) {
                 return false;
@@ -106,7 +107,7 @@ export function createTypedMapTest(
             for (const [key, val] of entries) {
                 // Check key type
                 if (keyType !== null) {
-                    const matchResult = matchesSequenceType(key, keyType);
+                    const matchResult = matchesSequenceType(key, keyType, context);
                     if (!matchResult.matches) {
                         return false;
                     }
@@ -114,7 +115,7 @@ export function createTypedMapTest(
 
                 // Check value type
                 if (valueType !== null) {
-                    const matchResult = matchesSequenceType(val, valueType);
+                    const matchResult = matchesSequenceType(val, valueType, context);
                     if (!matchResult.matches) {
                         return false;
                     }
@@ -144,7 +145,7 @@ export function createTypedArrayTest(memberType: SequenceType | null): TypedArra
         isWildcard: isWildcardArrayTest, // TypedArrayItemType.isWildcard field
         namespace: undefined,
 
-        matches(value: any): boolean {
+        matches(value: any, context?: NodeTestContext): boolean {
             // Must be an array
             if (!isXPathArray(value)) {
                 return false;
@@ -158,7 +159,7 @@ export function createTypedArrayTest(memberType: SequenceType | null): TypedArra
             // Check each member if specific type is required
             const members = value.members || [];
             for (const member of members) {
-                const matchResult = matchesSequenceType(member, memberType as SequenceType);
+                const matchResult = matchesSequenceType(member, memberType as SequenceType, context);
                 if (!matchResult.matches) {
                     return false;
                 }
