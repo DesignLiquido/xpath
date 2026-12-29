@@ -38,6 +38,7 @@ import {
     OccurrenceIndicator,
     createAtomicSequenceType,
     createItemSequenceType,
+    createNodeItemType,
     ITEM_TYPE,
     getAtomicType,
     createEmptySequenceType,
@@ -679,6 +680,11 @@ export class XPath30Parser extends XPath20Parser {
                 isWildcard: parameterTypes === null && returnType === null,
             });
             return createItemSequenceType(functionItemType, occurrence);
+        }
+
+        if (this.isNodeTypeStart()) {
+            const nodeType = createNodeItemType(this.parseNodeTest());
+            return createItemSequenceType(nodeType, this.parseOccurrenceIndicatorInternal());
         }
 
         // Atomic type name

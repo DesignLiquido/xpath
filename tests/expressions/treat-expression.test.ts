@@ -60,4 +60,19 @@ describe('XPath 2.0 Treat Expression (Phase 4.4)', () => {
         const ast = parser.parse(tokens);
         expect(() => ast.evaluate(ctx)).toThrow('Treat expression type mismatch');
     });
+
+    it('checks the types of nodes', () => {
+        const element = { nodeType: 1, nodeName: 'p:e', localName: 'e', namespaceUri: 'urn:p', childNodes: [] as any[] };
+        const context = { node: element, namespaces: { p: 'urn:p' } } as any;
+        const evaluate = (expression: string) =>
+            new XPath20Parser().parse(new XPathLexer('2.0').scan(expression)).evaluate(context);
+
+        expect(evaluate('. treat as element(p:e)')).toEqual([element]);
+        expect(() => evaluate('. treat as attribute()')).toThrow(
+            expect.objectContaining({
+                code: 'XPDY0050',
+                message: expect.stringContaining('the node "p:e") does not match attribute()'),
+            })
+        );
+    });
 });

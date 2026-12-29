@@ -1,5 +1,6 @@
 import { XPathExpression } from './expression';
-import { isNamespaceDeclaration, matchesNameTest, XML_NAMESPACE } from './node-utils';
+import { matchesNodeTest, NodeTest } from './node-test';
+import { isNamespaceDeclaration, XML_NAMESPACE } from './node-utils';
 
 export type AxisType =
     | 'ancestor'
@@ -17,24 +18,7 @@ export type AxisType =
     | 'self'
     | 'self-and-siblings'; // Custom axis for XSLT template matching
 
-export interface NodeTest {
-    type:
-        | 'name'
-        | 'node-type'
-        | 'wildcard'
-        | 'processing-instruction'
-        | 'element'
-        | 'attribute'
-        | 'schema-element'
-        | 'schema-attribute'
-        | 'document-node';
-    name?: string;
-    nodeType?: 'node' | 'text' | 'comment' | 'processing-instruction';
-    elementType?: string; // Type constraint for element/attribute tests
-    isWildcardName?: boolean; // Indicates wildcard in element(*, type) or attribute(*, type)
-    target?: string; // For processing-instruction(target)
-    elementTest?: NodeTest; // For document-node(element(...))
-}
+export type { NodeTest };
 
 export class XPathStep extends XPathExpression {
     axis: AxisType;
@@ -69,7 +53,7 @@ export class XPathStep extends XPathExpression {
         let candidates = this.getNodesByAxis(node, context);
 
         // Filter by node test (pass context for namespace resolution)
-        candidates = candidates.filter((n) => this.matchesNodeTest(n, context));
+        candidates = candidates.filter((n) => matchesNodeTest(n, this.nodeTest, context));
 
         // Apply predicates
         candidates = this.applyPredicates(candidates, context);
@@ -340,77 +324,6 @@ export class XPathStep extends XPathExpression {
             parentNode: node,
             ownerDocument: node.ownerDocument,
         }));
-    }
-
-    private matchesNodeTest(node: any, context?: any, test: NodeTest = this.nodeTest): boolean {
-        const nodeType = node.nodeType;
-
-        const matchesQName = (testName: string, allowedNodeTypes: number[]): boolean =>
-            allowedNodeTypes.includes(nodeType) && matchesNameTest(node, testName, context);
-
-        switch (test.type) {
-            case 'wildcard':
-                // Check if it's a namespaced wildcard like "ns:*"
-                if (test.name && test.name.endsWith(':*')) {
-                    return matchesQName(test.name, [1, 2, 13]);
-                }
-                // Regular wildcard - matches any element (nodeType 1), attribute (nodeType 2), or namespace node (nodeType 13)
-                return nodeType === 1 || nodeType === 2 || nodeType === 13;
-
-            case 'name':
-                return matchesQName(test.name!, [1, 2, 13]);
-
-            case 'element':
-                if (nodeType !== 1) return false;
-                if (!test.name || test.isWildcardName) return true; // type constraints ignored at runtime
-                return matchesQName(test.name, [1]);
-
-            case 'attribute':
-                if (nodeType !== 2) return false;
-                if (!test.name || test.isWildcardName) return true; // type constraints ignored at runtime
-                return matchesQName(test.name, [2]);
-
-            case 'schema-element':
-                return matchesQName(test.name!, [1]);
-
-            case 'schema-attribute':
-                return matchesQName(test.name!, [2]);
-
-            case 'document-node':
-                if (nodeType !== 9) return false;
-                if (!test.elementTest) return true;
-
-                const root =
-                    node.documentElement ||
-                    Array.from(node.childNodes || []).find((n: any) => n.nodeType === 1);
-                if (!root) return false;
-
-                return this.matchesNodeTest(root, context, test.elementTest);
-
-            case 'node-type':
-                switch (test.nodeType) {
-                    case 'node':
-                        return true; // matches any node
-                    case 'text':
-                        return nodeType === 3 || nodeType === 4; // a CDATA section is text (XPath 1.0 section 5.7)
-                    case 'comment':
-                        return nodeType === 8; // comment node
-                    case 'processing-instruction':
-                        return nodeType === 7; // processing instruction
-                    default:
-                        return false;
-                }
-
-            case 'processing-instruction':
-                if (nodeType !== 7) return false;
-                if (test.target) {
-                    return (node.target ?? node.nodeName) === test.target;
-                }
-                return true;
-
-            default:
-                return false;
-        }
     }
 
     /** Axes whose proximity position is counted in reverse document order (XPath 3.1 §2.5.1). */

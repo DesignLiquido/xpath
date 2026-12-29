@@ -23,6 +23,7 @@ import {
     XPathArithmeticExpression,
     XPathCastExpression,
 } from '../expressions';
+import { NODE_TEST_NAMES } from '../expressions/node-test';
 import { XPathToken } from '../lexer/token';
 import {
     AtomicType,
@@ -32,6 +33,7 @@ import {
     createAtomicSequenceType,
     createEmptySequenceType,
     createItemSequenceType,
+    createNodeItemType,
     getAtomicType,
 } from '../types';
 import { XPathBaseParserOptions } from '../xslt-extensions';
@@ -443,9 +445,19 @@ export class XPath20Parser extends XPathBaseParser {
             return createItemSequenceType(arrayItemType, occurrence);
         }
 
+        if (this.isNodeTypeStart()) {
+            const nodeType = createNodeItemType(this.parseNodeTest());
+            return createItemSequenceType(nodeType, this.parseOccurrenceIndicator());
+        }
+
         const atomicType = this.parseAtomicType();
         const occurrence = this.parseOccurrenceIndicator();
         return createAtomicSequenceType(atomicType, occurrence);
+    }
+
+    /** Whether the type of a node comes next, such as `element(name)`. */
+    protected isNodeTypeStart(): boolean {
+        return this.peekNext()?.type === 'OPEN_PAREN' && NODE_TEST_NAMES.includes(this.peek().lexeme);
     }
 
     private parseAtomicType(): AtomicType {

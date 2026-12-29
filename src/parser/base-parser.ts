@@ -21,6 +21,7 @@ import {
     FilteredPathExpression,
     EmptySequenceExpression,
 } from '../expressions';
+import { NODE_TEST_NAMES } from '../expressions/node-test';
 import { createStaticContext, XPathStaticContext } from '../static-context';
 import { XSLTExtensions, XPathBaseParserOptions, validateExtensions } from '../xslt-extensions';
 import { XPathVersion } from '../xpath-version';
@@ -377,22 +378,11 @@ export abstract class XPathBaseParser {
         const next = this.peekNext();
 
         // Treat extended node test function-like syntax (element(), attribute(), etc.) as steps
-        const nodeTestNames = [
-            'element',
-            'attribute',
-            'schema-element',
-            'schema-attribute',
-            'document-node',
-            'node',
-            'text',
-            'comment',
-            'processing-instruction',
-        ];
         if (
             (token.type === 'IDENTIFIER' || token.type === 'NODE_TYPE') &&
             next?.type === 'OPEN_PAREN'
         ) {
-            if (nodeTestNames.includes(token.lexeme.toLowerCase())) {
+            if (NODE_TEST_NAMES.includes(token.lexeme.toLowerCase())) {
                 return true;
             }
         }
@@ -558,12 +548,12 @@ export abstract class XPathBaseParser {
 
                 // Handle element() and element(name) and element(name, type) and element(*, type)
                 if (testName === 'element') {
-                    return this.parseElementTest();
+                    return this.parseTypedNodeTest('element');
                 }
 
                 // Handle attribute() and attribute(name) and attribute(name, type) and attribute(*, type)
                 if (testName === 'attribute') {
-                    return this.parseAttributeTest();
+                    return this.parseTypedNodeTest('attribute');
                 }
 
                 // Handle document-node() and document-node(element(...))
@@ -585,6 +575,11 @@ export abstract class XPathBaseParser {
                     return { type: 'schema-attribute', name };
                 }
 
+                if (testName === 'namespace-node') {
+                    this.consume('CLOSE_PAREN', "Expected ')' after namespace-node(");
+                    return { type: 'namespace-node' };
+                }
+
                 // Handle node(), text(), comment(), processing-instruction()
                 if (
                     testName === 'node' ||
@@ -592,8 +587,11 @@ export abstract class XPathBaseParser {
                     testName === 'comment' ||
                     testName === 'processing-instruction'
                 ) {
-                    // processing-instruction can have an optional literal argument
-                    if (testName === 'processing-instruction' && this.check('STRING')) {
+                    // processing-instruction can have a name as its argument, with or without quotes
+                    if (
+                        testName === 'processing-instruction' &&
+                        (this.check('STRING') || this.isNcNameToken(this.peek()?.type))
+                    ) {
                         const target = this.advance().lexeme;
                         this.consume(
                             'CLOSE_PAREN',
@@ -760,18 +758,7 @@ export abstract class XPathBaseParser {
         const first = this.peek();
         const second = this.peekNext();
 
-        const nodeTestNames = [
-            'element',
-            'attribute',
-            'schema-element',
-            'schema-attribute',
-            'document-node',
-            'node',
-            'text',
-            'comment',
-            'processing-instruction',
-        ];
-        const isNodeTestName = nodeTestNames.includes(first.lexeme?.toLowerCase?.() ?? '');
+        const isNodeTestName = NODE_TEST_NAMES.includes(first.lexeme?.toLowerCase?.() ?? '');
 
         // EQName followed by '(' is a function call
         if (first.type === 'EQNAME' && second?.type === 'OPEN_PAREN') {
@@ -863,91 +850,47 @@ export abstract class XPathBaseParser {
     }
 
     private parseNameOrWildcard(): string {
-        let name = '';
         if (this.match('ASTERISK')) {
             return '*';
         }
         if (this.check('EQNAME')) {
             return this.advance().lexeme;
         }
-        if (
-            this.check('IDENTIFIER') ||
-            this.check('NODE_TYPE') ||
-            this.check('FUNCTION') ||
-            this.check('LOCATION') ||
-            this.check('OPERATOR')
-        ) {
-            name = this.advance().lexeme;
-            if (this.match('COLON')) {
-                if (this.match('ASTERISK')) {
-                    return `${name}:*`;
-                }
-                if (
-                    this.check('IDENTIFIER') ||
-                    this.check('NODE_TYPE') ||
-                    this.check('FUNCTION') ||
-                    this.check('LOCATION') ||
-                    this.check('OPERATOR')
-                ) {
-                    name += ':' + this.advance().lexeme;
-                }
-            }
+        if (!this.isNcNameToken(this.peek()?.type)) {
+            throw grammarViolation(`Expected a name in the node test. Got: ${this.peek()?.lexeme ?? 'EOF'}`);
         }
-        return name;
+
+        const name = this.advance().lexeme;
+        if (!this.match('COLON')) {
+            return name;
+        }
+        if (!this.isNcNameToken(this.peek()?.type)) {
+            throw grammarViolation(
+                `Expected local name after namespace prefix in the node test. Got: ${this.peek()?.lexeme ?? 'EOF'}`
+            );
+        }
+        return `${name}:${this.advance().lexeme}`;
     }
 
-    private parseElementTest(): NodeTest {
-        if (this.check('CLOSE_PAREN')) {
-            this.advance();
-            return { type: 'element' };
+    /** The rest of `element(name, type)` or `attribute(name, type)`, after the parenthesis. */
+    private parseTypedNodeTest(type: 'element' | 'attribute'): NodeTest {
+        if (this.match('CLOSE_PAREN')) {
+            return { type };
         }
 
         const name = this.parseNameOrWildcard();
         let elementType: string | undefined;
-
         if (this.match('COMMA')) {
-            if (
-                this.check('IDENTIFIER') ||
-                this.check('NODE_TYPE') ||
-                this.check('FUNCTION') ||
-                this.check('LOCATION')
-            ) {
-                elementType = this.parseNameOrWildcard();
+            elementType = this.parseNameOrWildcard();
+            // `element(name, type?)` also accepts elements with xsi:nil
+            if (type === 'element' && this.match('QUESTION')) {
+                elementType += '?';
             }
         }
 
-        this.consume('CLOSE_PAREN', "Expected ')' after element test");
+        this.consume('CLOSE_PAREN', `Expected ')' after ${type} test`);
         return {
-            type: 'element',
-            name: name === '*' ? undefined : name,
-            elementType,
-            isWildcardName: name === '*',
-        };
-    }
-
-    private parseAttributeTest(): NodeTest {
-        if (this.check('CLOSE_PAREN')) {
-            this.advance();
-            return { type: 'attribute' };
-        }
-
-        const name = this.parseNameOrWildcard();
-        let elementType: string | undefined;
-
-        if (this.match('COMMA')) {
-            if (
-                this.check('IDENTIFIER') ||
-                this.check('NODE_TYPE') ||
-                this.check('FUNCTION') ||
-                this.check('LOCATION')
-            ) {
-                elementType = this.parseNameOrWildcard();
-            }
-        }
-
-        this.consume('CLOSE_PAREN', "Expected ')' after attribute test");
-        return {
-            type: 'attribute',
+            type,
             name: name === '*' ? undefined : name,
             elementType,
             isWildcardName: name === '*',

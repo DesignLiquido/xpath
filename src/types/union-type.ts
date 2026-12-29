@@ -13,6 +13,7 @@
  * Reference: XPath 3.1 Type System Extensions
  */
 
+import { NodeTestContext } from '../expressions/node-test';
 import { ItemType } from './sequence-type';
 import { AtomicType } from './base';
 
@@ -56,11 +57,12 @@ export class UnionItemType implements ItemType {
      * Returns true if the value matches ANY of the member types
      *
      * @param value - The value to check
+     * @param context - The namespaces of the names in node tests
      * @returns true if value matches any member type
      */
-    matches(value: any): boolean {
+    matches(value: any, context?: NodeTestContext): boolean {
         // A value matches a union type if it matches at least one member type
-        return this.memberTypes.some((memberType) => memberType.matches(value));
+        return this.memberTypes.some((memberType) => memberType.matches(value, context));
     }
 
     /**
