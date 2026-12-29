@@ -18,6 +18,7 @@
 import { XPathLexer } from '../src/lexer';
 import { XPath20Parser } from '../src/parser';
 import { XPathLocationPath } from '../src/expressions';
+import { createContext, XPathContext } from '../src/context';
 
 const parse = (expr: string) => {
     const lexer = new XPathLexer('2.0');
@@ -327,5 +328,67 @@ describe('XPath 2.0 Extended Node Tests (Phase 5.1)', () => {
             expect(path.steps[0].nodeTest.type).toBe('name');
             expect(path.steps[0].nodeTest.name).toBe('div');
         });
+    });
+});
+
+describe('Namespaces of name tests', () => {
+    const XHTML = 'http://www.w3.org/1999/xhtml';
+    const node = (nodeType: number, nodeName: string, namespaceUri: string | null = null, childNodes: any[] = []): any => {
+        const result: any = {
+            nodeType,
+            nodeName,
+            namespaceUri,
+            localName: nodeName.replace(/^.*:/, ''),
+            attributes: childNodes.filter((child) => child.nodeType === 2),
+            childNodes: childNodes.filter((child) => child.nodeType !== 2),
+        };
+        childNodes.forEach((child) => (child.parentNode = result));
+        return result;
+    };
+    const root = node(1, 'r', null, [
+        node(2, 'a'),
+        node(2, 'p:a', 'urn:p'),
+        node(2, 'xml:lang', 'http://www.w3.org/XML/1998/namespace'),
+        node(1, 'e'),
+        node(1, 'p:e', 'urn:p'),
+        node(1, 'e', 'urn:d'),
+        node(1, 'e', XHTML),
+    ]);
+    const find = (expression: string, options: Partial<XPathContext> = {}) => {
+        const context = createContext(root, { namespaces: { p: 'urn:p' }, ...options });
+        return (parse(expression).evaluate(context) as any[]).map((n) => n.namespaceUri);
+    };
+
+    it.each([
+        ['e', [null]],
+        ['p:e', ['urn:p']],
+        ['*', [null, 'urn:p', 'urn:d', XHTML]],
+        ['p:*', ['urn:p']],
+        ['element(e)', [null]],
+        ['q:e', []],
+        ['@a', [null]],
+        ['@p:a', ['urn:p']],
+        ['attribute::attribute(a)', [null]],
+        ['@xml:lang', ['http://www.w3.org/XML/1998/namespace']],
+        ['@lang', []],
+    ])('%s finds nodes in %j', (expression, expected) => {
+        expect(find(expression)).toEqual(expected);
+    });
+
+    it('the default element namespace is for elements only', () => {
+        const options = { defaultElementNamespace: 'urn:d' };
+        expect(find('e', options)).toEqual(['urn:d']);
+        expect(find('p:e', options)).toEqual(['urn:p']);
+        expect(find('@a', options)).toEqual([null]);
+    });
+
+    it('finds HTML elements without a prefix in HTML documents', () => {
+        const html = node(1, 'DIV', XHTML);
+        html.localName = 'div';
+        const body = node(1, 'BODY', XHTML, [html]);
+        html.ownerDocument = { contentType: 'application/xhtml+xml' };
+        expect(parse('div').evaluate(createContext(body))).toEqual([]);
+        html.ownerDocument = { contentType: 'text/html' };
+        expect(parse('div').evaluate(createContext(body))).toEqual([html]);
     });
 });
