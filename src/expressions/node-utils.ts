@@ -53,6 +53,12 @@ export function getStringValueFromNode(node: any): string | null {
 }
 
 export const XML_NAMESPACE = 'http://www.w3.org/XML/1998/namespace';
+
+/** Whether an attribute node is `xmlns` or `xmlns:prefix`. The DOM has them among the attributes, but XPath doesn't. */
+export function isNamespaceDeclaration(attribute: any): boolean {
+    return /^xmlns(:|$)/.test(attribute.nodeName ?? attribute.name ?? '');
+}
+
 const XHTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 /** The part of a qualified name after the prefix, such as `name` in `ns:name`. */
